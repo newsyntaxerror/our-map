@@ -2,8 +2,9 @@
 
 다른 AI/개발자가 이 프로젝트를 **바로 이어받을 수 있도록** 정리한 인수인계 문서입니다.
 
-- **마지막 업데이트**: 2026-11-23
-- **현재 라이브 버전**: `v21`
+- **마지막 업데이트**: 2026-11-30
+- **현재 라이브 버전**: `v21` (`our-map` · <https://newsyntaxerror.github.io/our-map/>)
+- **다음 버전(테스트판)**: `v23a` (`test` · <https://newsyntaxerror.github.io/test/>) — 사용자 검수 대기
 - **읽는 순서**: 1 → 4 → 5(다음 할 일) → 6(운영 규칙). 코드만 급하면 2번과 6번만 봐도 됩니다.
 - 사용자용 상세 설명은 같은 저장소의 [`README.md`](./README.md)에 있습니다.
 
@@ -14,24 +15,30 @@
 | 항목 | 내용 |
 | --- | --- |
 | 서비스명 | **우리끼리** (repo: `our-map`) |
-| 한 줄 소개 | 광고 없는 **지인·가족 전용** 위치 공유 + 1:1·그룹 실시간 채팅 PWA |
+| 한 줄 소개 | 광고 없는 **지인·가족 전용** 위치 공유 + 1:1·그룹 실시간 채팅 |
 | 라이브 URL | <https://newsyntaxerror.github.io/our-map/> |
 | 현재 라이브 버전 | **`v21`** (`app.js`의 `APP_VERSION`, `sw.js`의 `urikkiri-v21`) |
+| 테스트(다음 버전) URL | <https://newsyntaxerror.github.io/test/> — **`v23a`** (repo `test`, `gh-pages` 브랜치) |
+| 안드로이드 앱 | `test` 저장소 `android/`의 WebView 껍데기 앱 (**백그라운드 위치 공유**) · 디버그 APK <https://newsyntaxerror.github.io/test/download/urikkiri-v23.apk> |
 | 배포 | `main` 브랜치 루트 → **GitHub Pages** 자동 배포 (push 후 약 1분) |
-| 저장소 공개 범위 | **공개(Public)** — 7번 보안 규칙 필독 |
+| 저장소 공개 범위 | **공개(Public)** — 7번 보안 규칙 필독 (`test` 저장소도 공개) |
 
 **기술 스택**
 
 - 순수 **HTML / CSS / Vanilla JS** (프레임워크·빌드 도구·번들러 없음, 파일을 직접 수정)
-- 지도: **Leaflet.js** + **OpenStreetMap** 타일 (`vendor/leaflet/`에 로컬 사본)
+- 지도
+  - **라이브 `v21`**: **Leaflet.js** + **OpenStreetMap** 타일 (`vendor/leaflet/`에 로컬 사본)
+  - **테스트 `v23a`**: **MapLibre GL** + **OpenFreeMap 벡터 지도** (`vendor/maplibre/`, `styles/*.json`) — **키·가입 불필요**, WebGL이 없으면 OSM 타일로 자동 대체
 - 장소·업종: OSM **Nominatim** 역지오코딩(`/reverse`) + **Overpass API** 보강 (결과 30일 캐시)
 - 백엔드: **Supabase** — PostgreSQL + `SECURITY DEFINER` RPC + Realtime broadcast
+  (라이브·테스트가 **같은 Supabase 프로젝트**를 씁니다. 테스트판에서 만든 계정·위치는 라이브에서도 보입니다.)
+- 안드로이드: **Kotlin WebView 껍데기 + 포그라운드 위치 서비스** (`LocationManager`, Google Play 서비스 불필요, minSdk 26 / target 34), GitHub Actions에서 APK 빌드
 - 호스팅: **GitHub Pages**, 서비스 워커(`sw.js`)로 껍데기 캐시 → 홈 화면 앱(PWA)
 
 **설계 원칙**
 
-- 앱 설치 없이 링크만 열면 동작. iPhone은 사파리 **공유 → 홈 화면에 추가**로 앱처럼 사용.
-- **고스트 모드 없음** — 앱이 켜져 있는 동안에는 항상 위치를 공유한다.
+- 웹앱은 설치 없이 링크만 열면 동작. iPhone은 사파리 **공유 → 홈 화면에 추가**로 앱처럼 사용. 안드로이드는 APK를 설치하면 **화면이 꺼져도** 위치가 공유됩니다(v23a).
+- **고스트 모드 없음** — 앱이 켜져 있는 동안(안드로이드 앱은 자동 갱신 ON인 동안)에는 항상 위치를 공유한다.
 - 위치·동선·채팅은 **친구(accepted) 또는 같은 그룹** 안에서만 보인다.
 - 클라이언트는 표를 직접 읽고 쓰지 못하고, **RPC만** 호출한다.
 
@@ -39,7 +46,7 @@
 
 ## 2. 저장소 구조와 DB 스키마
 
-### 2-1. 배포되는 파일
+### 2-1. 배포되는 파일 (라이브 `v21` · `our-map/main` 루트)
 
 ```
 index.html            화면 뼈대 (시작 화면·지도·친구/채팅/그룹 탭·상세 시트·채팅)
@@ -54,6 +61,22 @@ icons/                앱 아이콘 (192 / 512 / apple-touch)
 
 배포에 쓰이지 않는 것: `README.md`, `HANDOFF.md`, `preview*.png`, `screenshots/`, `tools/`, `*.sql`
 
+### 2-1b. 테스트판 `v23a`에서 **추가되는** 파일 (`test` 저장소 `main` 브랜치)
+
+```
+styles/liberty.json · positron.json · bright.json · dark.json
+                      OpenFreeMap 벡터 지도 스타일 4종 (지명을 한국어 우선으로 다듬은 사본)
+vendor/maplibre/maplibre-gl.js · maplibre-gl.css
+vendor/maplibre-gl-leaflet/leaflet-maplibre-gl.js
+                      Leaflet 위에 벡터 지도를 얹는 조합 (v21 자산은 그대로 둠)
+android/              안드로이드 껍데기 앱 (Kotlin · WebView + LocationForegroundService)
+.github/workflows/build-apk.yml
+                      APK 빌드 워크플로 (JDK17 + Gradle 8.7, assembleDebug → 아티팩트)
+```
+
+- `test` 저장소의 `main`은 **다음 버전 소스**, `gh-pages` 브랜치가 **실제 서빙되는 사이트**입니다(`/test/` 루트에 `v23a`, `/test/daily-trend-viewer/`, `/test/office/`, `/test/edito/`, `/test/studio/`, `/test/download/`).
+- 즉 `test`는 여러 프로젝트가 한 사이트에 모여 있는 **개발·미리보기 저장소**이고, `our-map`은 **우리끼리만 배포하는 라이브 저장소**입니다.
+
 `config.js`에는 실제 프로젝트 URL과 **publishable 키**가 들어 있습니다. 이 값은 배포되는 공개 파일에 원래 포함되는 종류의 키이지만, **문서·이슈·커밋 메시지에 옮겨 적지 마세요**(7번 참고). 그 외의 키(`service_role`, DB 비밀번호, Management/Personal Access Token)는 이 저장소에 절대 넣지 않습니다.
 
 ### 2-2. SQL 마이그레이션 (Supabase SQL Editor에서 **아래 순서대로**)
@@ -64,7 +87,7 @@ icons/                앱 아이콘 (192 / 512 / apple-touch)
 4. `supabase_v19.sql` — v19 추가분 (프로필 사진·이모지 콕·그룹 위치 숨김·그룹 안 읽음/읽은 사람 수)
 
 모두 `if not exists` / `create or replace` 형태라 **여러 번 실행해도 안전**합니다.
-v21의 카톡식 안 읽음 숫자·근처 알림은 **서버 표 변경 없이** 앱 코드만으로 동작합니다(v19 함수가 돌려주는 `unread`·`read_at` 사용).
+`v20` ~ `v23a`는 **서버 표·함수 변경이 없습니다**(앱 코드만 바뀜). 이미 v19까지 적용된 프로젝트라면 SQL을 다시 실행할 필요가 없습니다.
 
 ### 2-3. 표(table) 구성
 
@@ -89,10 +112,13 @@ v21의 카톡식 안 읽음 숫자·근처 알림은 **서버 표 변경 없이*
 - 비밀번호는 pgcrypto **bcrypt**(`crypt` / `gen_salt('bf',10)`) 해시만 저장하고, 해시는 앱으로 내려보내지 않습니다.
 - Realtime은 **broadcast로 "새 소식 있음" 신호만** 보냅니다(내용 없음). 신호를 받은 앱이 RPC로 실제 내용을 다시 받아옵니다. 신호가 끊겨도 10초 주기 갱신으로 복구됩니다.
 - 새로 만드는 RPC도 같은 패턴(토큰 검증 → 관계 확인 → `SECURITY DEFINER`)을 지켜 주세요.
+- **안드로이드 앱도 같은 RPC만** 씁니다. 서비스가 위치를 보낼 때 쓰는 `friend_publish` · `friend_log_point` 외에 표에 직접 접근하는 코드를 넣지 마세요. 로그인 토큰(`secret`)은 WebView → 브리지로만 넘기고 알림·로그에 남기지 않습니다.
 
 ---
 
-## 3. 현재 구현 완료된 기능 (`v21` 기준)
+## 3. 현재 구현 완료된 기능
+
+아래 목록은 **라이브 `v21`** 기준이고, 뒤의 두 묶음(지도·안드로이드)은 **테스트판 `v23a`에만** 들어 있습니다.
 
 **계정·로그인**
 
@@ -135,59 +161,96 @@ v21의 카톡식 안 읽음 숫자·근처 알림은 **서버 표 변경 없이*
 - **자동 상태** — 상태 문구를 비워 두면 5분 이상 머문 곳의 장소·업종으로 `☕ ○○ · 12분째`처럼 대신 표시.
 - **온라인 초록 링 · `ON` 배지**(10분 넘게 갱신 없으면 오프라인 처리).
 
+**지도 (테스트판 `v23a`)**
+
+- 지도를 **OpenFreeMap 무료 벡터 지도(MapLibre GL)** 로 교체 — 확대해도 도로·건물·한글 지명이 선명하고 **키·가입이 필요 없음**(v22에서 문제였던 CARTO 무료 키 요구가 사라짐).
+- 오른쪽 아래 레이어 버튼 → **파스텔(Liberty, 기본) · 미니멀(Positron) · 밝게(Bright) · 다크(Dark)** 4종. 고른 스타일은 `localStorage`(`urikkiri.mapStyle.v1`)에 저장.
+- 다크 지도에서는 핀 이름·상태·저작권 표시 색도 어두운 배경에 맞게 바뀜.
+- 벡터 지도를 못 그리는 환경(WebGL 꺼짐 등)에서는 **OSM 타일로 자동 대체**하고 메뉴 아래에 안내 문구를 띄움.
+
+**안드로이드 앱 (테스트판 `v23a`)**
+
+- `https://newsyntaxerror.github.io/test/`를 띄우는 **WebView 껍데기 앱** + **포그라운드 위치 서비스**.
+- 웹앱의 `syncNativeSharing()`이 앱 안에서만 `window.AndroidBridge.startSharing(...)` / `stopSharing()`을 호출(일반 브라우저에서는 아무 일도 없음). 자동 갱신 **ON** + 로그인 상태일 때 시작, **OFF** 또는 로그아웃이면 종료.
+- 권한: 위치(**항상 허용 필수**)·알림, 첫 실행 때 위치+알림을 한 번에 요청. 상단 고정 알림 `우리끼리 · 실시간 위치 공유 중` → `공유 끄기` 가능.
+- 전송 간격 **10~20초**, 이동 기록은 **60초**마다. Google Play 서비스 없이 표준 `LocationManager` 사용, `WAKE_LOCK`으로 화면 꺼짐 유지.
+- APK 빌드: `.github/workflows/build-apk.yml` (`workflow_dispatch` 또는 `android/**` 푸시) → 아티팩트 `urikkiri-v23-android-debug` / 결과 `app-debug.apk`. **2026-11-30 빌드 성공**(디버그 APK).
+
 **설정·기타**
 
 - 내 정보 하단·시작 화면에 **앱 버전 표시**.
 - 알림 권한 요청(**내 정보 → 알림 → [알림 켜기]**).
-- iOS는 `navigator.getBattery` 미지원 → **배터리 직접 입력** UI 제공(안드로이드 크롬은 자동).
+- iOS는 `navigator.getBattery` 미지원 → **배터리 직접 입력** UI 제공(안드로이드 크롬·안드로이드 앱은 자동).
 
 ---
 
 ## 4. 현재 진행 중 / 막힌 부분 & 주의사항
 
-### 4-1. 지도 타일 시인성 개선 — `v22` 테스트판 (아직 배포 안 됨)
+### 4-1. 지도 — `v23a`에서 해결, **라이브 반영만 남음**
 
-- **문제**: 기본으로 쓰던 **CARTO 래스터 타일**(`basemaps.cartocdn.com`)이 **2026-09-25부터 무료 API 키를 요구**합니다. 키 없이 호출하면 워터마크가 찍힌 타일이 돌아옵니다.
-- **준비된 해결책(로컬 테스트판에만 존재)**: 지도 위 **🎨 지도 스타일** 버튼 + 4종 메뉴
-  - `voyager`(파스텔) · `positron`(미니멀) · `dark`(다크) · `osm`(기본)
-  - `config.js`의 **`CARTO_KEY`** 가 있으면 CARTO 타일을 키와 함께 사용, **없으면 키가 필요 없는 OSM 타일 + CSS 필터**로 비슷한 톤을 흉내 냄(예: 다크 = `invert(1) hue-rotate(180deg)`).
-  - 선택한 스타일은 `localStorage`(`urikkiri.mapStyle.v1`)에 저장.
-- **남은 일**: 사용자가 스타일을 확정하면 그 코드를 이 저장소에 **`v22`로 반영**(§6 배포 절차). 또는 사용자가 [carto.com](https://carto.com/basemaps/apikey) 무료 키를 발급해 `config.js`의 `CARTO_KEY`에 넣으면 원래 파스텔/미니멀/다크 타일이 그대로 나옴.
-- **주의**: OSM 타일은 **사용 정책**(과도한 요청 금지)이 있습니다. 개인 규모 지인용 앱 범위를 넘겨 트래픽이 커지면 타일 제공처를 바꿔야 합니다.
+- **v22의 문제**: 기본으로 쓰던 **CARTO 래스터 타일**이 2026-09-25부터 무료 API 키를 요구 → 키 없이 부르면 워터마크 타일. v22는 `CARTO_KEY`(있으면 사용, 없으면 OSM + CSS 필터)와 스타일 4종 스위처로 임시 대응했습니다.
+- **v23에서 종결**: 지도를 **OpenFreeMap 벡터 지도**로 바꿔 **키 자체가 필요 없어졌습니다.** v22의 `CARTO_KEY` / CSS 필터 방식은 더 이상 쓰지 않습니다.
+- **남은 일**: 사용자가 폰에서 `v23a`를 확인하면 `our-map`에 반영(§6-1). 반영할 때 `styles/`(4개), `vendor/maplibre/`, `vendor/maplibre-gl-leaflet/` 파일이 **새로 추가**되므로 `sw.js`의 `SHELL` 목록과 `index.html`의 스크립트 태그도 함께 확인해야 합니다.
+- **주의**: OpenFreeMap도 공용 무료 서비스입니다. 개인 지인 규모를 넘겨 트래픽이 커지면 자체 타일 서버나 유료 제공처를 검토하세요.
 
-### 4-2. Supabase 절전(일시정지) 방지 워크플로 — 푸시 차단됨
+### 4-2. Supabase 절전(일시정지) 방지 — 파일 준비 완료, **웹 UI로 추가만 하면 됨**
 
-- 무료 플랜은 일정 기간 요청이 없으면 프로젝트가 잠깁니다. 이를 막으려고 `.github/workflows/supabase-keepalive.yml`(3일마다 `/auth/v1/health`, `auth_username_state` RPC, `/rest/v1/` 핑)을 작성해 두었지만,
-- **GitHub App 토큰에 `workflows` 권한이 없어 이 파일이 포함된 push가 차단**됩니다. 현재 저장소에는 이 파일이 **없고 로컬에만 untracked** 상태입니다.
-- **대안** (다음 담당자가 사용자와 상의해 선택):
-  1. GitHub **웹 UI에서 사용자 본인 계정으로** 워크플로 파일을 직접 추가(권한 문제 없음), 또는
-  2. **외부 무료 cron/모니터링**(UptimeRobot, cron-job.org 등)으로 `https://<프로젝트>.supabase.co/auth/v1/health`를 2~3일마다 호출.
-- **주의**: 워크플로 파일과 함께 `.github/`를 커밋하면 같은 이유로 push 전체가 거부될 수 있습니다. HANDOFF.md 같은 일반 파일만 커밋하면 영향 없음.
+- 무료 플랜은 일정 기간(7일) 요청이 없으면 프로젝트가 잠깁니다. 지금은 잠금을 막는 자동화가 **없습니다**.
+- 준비된 워크플로: **`supabase-keepalive.yml`**
+  - 대상: `newsyntaxerror/our-map` · `main` · `.github/workflows/supabase-keepalive.yml`
+  - 내용: **2일마다**(`cron: 17 3 */2 * *`) ① `GET /auth/v1/health` ② `POST /rest/v1/rpc/auth_username_state` — 둘 다 200이 아니면 워크플로 실패로 표시되어 문제를 알 수 있음. 수동 실행(`workflow_dispatch`)도 있음.
+  - URL·publishable 키는 **`config.js`에서 읽어 옵니다**(문서·워크플로에 키를 옮겨 적지 않음, 키를 재발급해도 자동 반영). 시크릿 등록 불필요.
+  - 두 엔드포인트는 2026-11-30에 실제로 호출해 **200 응답을 확인**했습니다.
+- 파일을 **저장소에 push하는 것은 막혀 있습니다**(4-3). 사용자가 GitHub **웹 UI**로 붙여 넣으면 끝입니다.
+- 대안: 외부 무료 cron(UptimeRobot, cron-job.org 등)으로 같은 URL을 2~3일마다 호출해도 됩니다.
 
-### 4-3. iOS Safari 웹앱(PWA)의 한계
+### 4-3. 워크플로 파일(`.github/workflows/*.yml`) push 차단 — 계속 막힘
+
+- 이 저장소에 연결된 **GitHub App 토큰에 `workflows` 권한이 없어**, 워크플로 파일이 포함된 push는 거부됩니다(`refusing to allow a GitHub App to create or update workflow ... without workflows permission`).
+- 그래서 **`supabase-keepalive.yml`·`daily-trend-viewer.yml` 두 파일은 저장소에 없고**, 작업 공간의 `downloads/`에 붙여 넣기용으로 준비되어 있습니다.
+- **해결 방법**: 사용자가 **GitHub 웹 UI**(`Add file → Create new file`)로 직접 추가(본인 계정 권한이라 문제 없음). 이미 `build-apk.yml`은 이 방법으로 추가되어 정상 동작 중입니다.
+- **주의**: 워크플로 파일과 함께 `.github/`를 커밋하면 같은 이유로 push 전체가 거부될 수 있습니다. `HANDOFF.md` 같은 일반 파일만 커밋하면 영향 없음.
+
+### 4-4. 데일리 트렌드 뷰어 자동 수집 — 파일 준비 완료, **웹 UI로 추가만 하면 됨**
+
+- `test` 저장소의 `daily-trend-viewer` 브랜치에 **데일리 트렌드 뷰어**(유튜브·쇼츠·릴스·X·스레드·틱톡·AI 뉴스를 모아 보는 정적 사이트)가 있고, 결과물은 **`gh-pages` 브랜치의 `daily-trend-viewer/` 폴더**로 배포되어 <https://newsyntaxerror.github.io/test/daily-trend-viewer/>로 서빙됩니다.
+- 매시 자동 수집 워크플로가 없어서 **데이터가 2026-11-25 스냅샷에 멈춰 있습니다**(수동 배포).
+- 준비된 워크플로: **`daily-trend-viewer.yml`**
+  - 대상: `newsyntaxerror/test` · **`main`(기본 브랜치)** · `.github/workflows/pages.yml`
+  - 내용: 매시 23분 `python3 collect.py` 실행 → 결과를 **`gh-pages` 브랜치의 `daily-trend-viewer/` 폴더에 커밋·푸시**(사이트의 다른 폴더·우리끼리 앱은 그대로 유지).
+  - Pages 소스를 `GitHub Actions`로 바꾸지 **않습니다** — 바꾸면 `/test/` 아래 다른 프로젝트들이 전부 사라지기 때문입니다.
+  - 설정 필요: **Settings → Actions → General → Workflow permissions = Read and write**(gh-pages 푸시용). 시크릿 불필요.
+  - 로컬에서 같은 명령을 실행해 **75초에 수집 완료**(유튜브 84조합·릴스 21·스레드 4·틱톡 7·AI 40건)와 gh-pages 커밋·푸시 동작을 확인했습니다(2026-11-30).
+- 예약 실행은 **기본 브랜치(`main`)에 있는 워크플로만** 돌기 때문에, `daily-trend-viewer` 브랜치에 올리면 아무 일도 일어나지 않습니다.
+
+### 4-5. iOS Safari 웹앱(PWA)의 한계 — 남은 숙제
 
 - 앱을 **완전히 종료**하면 **백그라운드 GPS 추적 불가** → 상대 위치가 마지막 값으로 멈춤.
 - **잠금화면 푸시 알림 불가** (웹 푸시는 iOS 16.4+ 홈 화면 앱에서만, 그것도 앱이 살아 있을 때 신뢰도가 떨어짐).
-- 그래서 **Capacitor 등으로 네이티브 앱 래핑**(iOS TestFlight / Android APK)하는 계획이 다음 단계로 잡혀 있습니다.
+- **안드로이드는 v23a 앱으로 해결**되었습니다. iOS는 TestFlight 배포를 포함한 네이티브 래핑이 다음 단계입니다.
 
-### 4-4. 그 밖의 알아둘 점
+### 4-6. 그 밖의 알아둘 점
 
 - 위치 권한은 **HTTPS에서만** 동작합니다(GitHub Pages는 HTTPS).
 - Nominatim/Overpass는 무료 공용 API라 **호출 예절**이 필요합니다(과호출 금지, 결과 캐시 유지).
 - `friend_messages`·`friend_history`는 계속 쌓이므로, 장기 운영 시 오래된 기록 정리 정책이 필요할 수 있습니다.
 - 실사용 데이터가 들어 있는 **운영 프로젝트**입니다. 스키마를 바꾸는 SQL은 반드시 백업 후, 되돌릴 수 있는 형태로.
+- 디버그 APK는 **서명 키가 없어** 다른 폰에 설치할 때 "출처를 알 수 없는 앱" 허용이 필요하고, 업데이트 설치가 번거롭습니다. 배포용은 릴리스 서명이 필요합니다.
 
 ---
 
 ## 5. 다음 할 일 (이어받는 담당자 체크리스트)
 
-- [ ] **지도 스타일 확정 → `v22` 배포**: 4종(파스텔·미니멀·다크·기본) 중 선택 확정 → 이 저장소에 반영 → 버전 3종(`APP_VERSION`, `?v=`, `sw.js` 캐시명) 함께 올림.
-- [ ] **Supabase 절전 방지** 처리: 웹 UI로 워크플로 추가 또는 외부 cron 연결(4-2).
-- [ ] **네이티브 래핑**: Capacitor 등으로 iOS/Android 앱 포장 → **백그라운드 위치**와 **푸시 알림** 브릿지 연결. (PWA 한계의 근본 해결)
+- [ ] **`v23a` 검수 → 라이브 반영**: 사용자가 폰(웹·안드로이드 앱)에서 확인하면 `test/main`의 변경분을 `our-map/main`에 반영. 버전 3종(`APP_VERSION`, `?v=`, `sw.js` 캐시명)과 **신규 파일**(`styles/` 4개, `vendor/maplibre/`, `vendor/maplibre-gl-leaflet/`)을 함께 올릴 것.
+- [ ] **Supabase 절전 방지**: `supabase-keepalive.yml`을 웹 UI로 `our-map`에 추가(4-2).
+- [ ] **데일리 트렌드 자동 수집**: `daily-trend-viewer.yml`을 웹 UI로 `test/main`에 추가하고 Workflow permissions를 Read and write로(4-4).
+- [ ] **APK 배포 방식 정하기**: 지금은 디버그 APK 수동 설치 → 릴리스 서명 + 다운로드 페이지(`test`의 `download/`) 정리.
+- [ ] **iOS 네이티브 래핑**: Capacitor 등으로 iOS 앱 포장 → **백그라운드 위치**와 **푸시 알림** 브릿지 연결(4-5).
+- [ ] **README 예시 문구 정리**: 공개 README의 장소·업종 예시에 실제 거주지로 보일 수 있는 표현이 있어, 일반적인 예시로 바꾸는 것을 권장.
 - [ ] (선택) 오래된 위치·동선·메시지 자동 정리(보존 기간 정책).
 - [ ] (선택) 그룹 초대 코드 만료/재발급, 친구 차단, 알림 세부 설정 등 확장.
 
-> 참고: 이 저장소와 별개로 로컬에 `color-transfer-webapp`('톤복사' — 레퍼런스 이미지 색감 복사 PWA) 프로젝트도 제작 완료되어 **배포 승인 대기** 상태입니다. `our-map` 작업과는 무관합니다.
+> 참고: 이 저장소와 별개로 `test` 사이트에는 **office(비서실)**, **edito(사진 편집)**, **studio(리믹스 스튜디오)** 등 다른 프로젝트도 함께 배포되어 있습니다. `our-map` 작업과는 무관합니다.
 
 ---
 
@@ -197,11 +260,13 @@ v21의 카톡식 안 읽음 숫자·근처 알림은 **서버 표 변경 없이*
    - `app.js` → `const APP_VERSION = 'vNN'`
    - `index.html` → `styles.css?v=NN`, `config.js?v=NN`, `app.js?v=NN`
    - `sw.js` → `const CACHE = 'urikkiri-vNN'` (그리고 `SHELL` 목록의 `?v=` 값)
-2. **앱 코드는 최소 수정**: 이 문서를 추가할 때처럼, 요청받은 파일만 커밋합니다. 라이브 `v21` 코드(`index.html`, `app.js`, `styles.css`, `sw.js`, `config.js`)는 요청 없이 건드리지 않습니다.
-3. **테스트 계정·데이터는 검증 후 삭제**: 실사용자 데이터를 보존해야 합니다. 테스트용으로 만든 프로필·친구 관계·메시지·동선은 확인이 끝나면 지웁니다.
+   - `v23a`처럼 **글자 꼬리(a)** 를 붙일 때는 `app.js`·`sw.js`·`index.html`의 `app.js?v=` 세 곳을 모두 같은 값으로 맞춥니다.
+2. **앱 코드는 최소 수정**: 요청받은 파일만 커밋합니다. 라이브 `v21` 코드(`index.html`, `app.js`, `styles.css`, `sw.js`, `config.js`)는 요청 없이 건드리지 않습니다.
+3. **테스트 계정·데이터는 검증 후 삭제**: 실사용자 데이터를 보존해야 합니다. 테스트용으로 만든 프로필·친구 관계·메시지·동선은 확인이 끝나면 지웁니다. (테스트판과 라이브가 **같은 Supabase 프로젝트**를 쓰므로 더 주의)
 4. **배포**: `main`에 push → GitHub Pages 빌드(약 1분) → 기기에서 새로고침(홈 화면 앱은 두 번 열면 갱신).
 5. **DB 변경**: SQL은 기존 파일을 고치지 말고 **새 파일**(예: `supabase_vNN.sql`)로 추가하고, README의 마이그레이션 목록에도 한 줄 더합니다. 여러 번 실행해도 안전하게(`if not exists`, `create or replace`).
 6. **커밋 메시지**: 무엇을 왜 바꿨는지 + 버전(`(vNN)`)을 한국어로 한 줄.
+7. **워크플로 파일은 웹 UI로만**: `.github/workflows/*.yml`은 토큰 권한 문제로 push되지 않습니다(4-3). 초안은 `downloads/`에서 관리하고, 실제 추가는 사용자가 웹 UI로 합니다.
 
 ---
 
@@ -212,24 +277,29 @@ v21의 카톡식 안 읽음 숫자·근처 알림은 **서버 표 변경 없이*
   - 계정 정보: 실제 사용 중인 **아이디/비밀번호**, 테스트 계정 비밀번호
   - 비밀키: Supabase **DB 비밀번호**, `service_role` 키, Management/Personal Access Token, GitHub 토큰, API 키
   - 실제 사용자 데이터(위치 좌표, 메시지 내용, 프로필 사진)
-- **공개돼도 되는 것**: 이 저장소의 `config.js`에 들어 있는 Supabase URL과 **publishable(anon) 키** — RLS/RPC로 보호되는 공개용 키입니다. 그래도 문서·이슈에 복사해 두지는 않습니다.
+- **공개돼도 되는 것**: 이 저장소의 `config.js`에 들어 있는 Supabase URL과 **publishable(anon) 키** — RLS/RPC로 보호되는 공개용 키입니다. 그래도 문서·이슈에 복사해 두지는 않습니다(keepalive 워크플로는 `config.js`에서 읽게 만들어 두었습니다).
+- `test` 저장소도 **공개**입니다. 같은 규칙이 적용되고, `gh-pages`에는 APK·미리보기 같은 산출물도 올라가므로 넣기 전에 내용을 확인합니다.
 - **스크린샷·미리보기**를 올릴 때는 지도에 실제 집 위치·친구 이름이 찍히지 않았는지 확인합니다.
-- 의심스러운 키가 커밋되면 즉시 **키 회전**(Supabase에서 재발급) 후 `config.js` 갱신.
+- 의심스러운 키가 커밋되면 즉시 **키 회전**(Supabase에서 재발급) 후 `config.js` 갱신(keepalive는 자동으로 새 키를 따라갑니다).
 
 ---
 
 ## 8. 막혔을 때 확인할 것 (디버깅 팁)
 
-- **화면 버전 확인**: 내 정보 맨 아래 / 시작 화면 아래에 `우리끼리 vNN` 표시. 기대한 버전이 아니면 캐시 문제 → §6-1.
+- **화면 버전 확인**: 내 정보 맨 아래 / 시작 화면 아래에 `우리끼리 vNN` 표시. 기대한 버전이 아니면 캐시 문제 → §6-1. (`/our-map/`=v21, `/test/`=v23a)
 - **콘솔 없이 에러 보기**: `index.html`이 `window.__ERRORS__`에 에러를 모읍니다. 콘솔에서 `window.__ERRORS__` 입력.
-- **위치가 안 움직임**: HTTPS인지, 위치 권한이 허용인지, 앱이 백그라운드/종료 상태인지 확인(iOS PWA 한계, 4-3).
+- **지도가 회색/옛 타일**: 벡터 지도는 WebGL이 필요합니다. 메뉴 아래 "벡터 지도를 못 불러와 OSM으로 대신 보여줘요" 안내가 뜨면 WebGL이 꺼진 환경 → 브라우저 설정 확인.
+- **위치가 안 움직임**: HTTPS인지, 위치 권한이 허용인지, 앱이 백그라운드/종료 상태인지 확인(iOS PWA 한계, 4-5).
+- **안드로이드 앱이 위치를 안 보냄**: 위치 권한이 **항상 허용**인지, 알림 권한이 있는지, 자동 갱신이 ON인지, 상단 고정 알림이 떠 있는지 확인. 배터리 최적화 예외(절전)도 함께 확인.
+- **APK 빌드 실패**: Actions `Build Android APK` 로그 확인. JDK 17 / Gradle 8.7 고정, `android/`에서 `assembleDebug`.
 - **실시간이 안 옴**: Realtime 신호가 끊겨도 10초 폴링이 있으므로 최대 10초 지연은 정상. 계속 안 되면 Supabase Realtime 활성화 여부 확인.
 - **장소명이 안 나옴**: Nominatim/Overpass 응답 지연·차단 가능. 30일 캐시(`urikkiri.places.v1`)를 지우고 재시도.
 - **로그인이 자꾸 풀림**: 자동 로그인 꺼짐 여부, 사파리 저장소 삭제, 쿠키(`urikkiri_sess`) 차단 여부 확인.
 - **DB 함수 오류**: SQL Editor에서 4개 마이그레이션을 순서대로 다시 실행(안전, 중복 가능). 그래도 안 되면 함수 하나를 `create or replace`로 재적용.
+- **Supabase가 잠김(프로젝트 일시정지)**: 대시보드에서 복구 후, 4-2의 keepalive 워크플로를 꼭 추가.
 
 ---
 
 ### 한 줄 요약
 
-> **`v21`이 라이브. 코드는 `app.js` 한 파일에 거의 다 있고, 서버는 RPC로만 잠겨 있음. 수정하면 버전 3종 올려서 `main`에 push. 지도 타일(CARTO 키)과 절전 방지, iOS 백그라운드가 남은 숙제.**
+> **라이브는 `v21`(`our-map`), 다음 버전 `v23a`는 `test`에서 검수 대기 — OpenFreeMap 벡터 지도(키 불필요)와 안드로이드 백그라운드 위치 앱·APK 빌드까지 완료. 남은 숙제는 ① `v23a` 라이브 반영 ② Supabase 절전 방지·데일리 트렌드 워크플로를 웹 UI로 추가 ③ iOS 네이티브 래핑. 코드는 `app.js` 한 파일에 거의 다 있고, 서버는 RPC로만 잠겨 있음.**
