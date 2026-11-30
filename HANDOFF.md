@@ -74,7 +74,7 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
                       APK 빌드 워크플로 (JDK17 + Gradle 8.7, assembleDebug → 아티팩트)
 ```
 
-- `test` 저장소의 `main`은 **다음 버전 소스**, `gh-pages` 브랜치가 **실제 서빙되는 사이트**입니다(`/test/` 루트에 `v23a`, `/test/daily-trend-viewer/`, `/test/office/`, `/test/edito/`, `/test/studio/`, `/test/download/`).
+- `test` 저장소의 `main`은 **다음 버전 소스**, `gh-pages` 브랜치가 **실제 서빙되는 사이트**입니다(`/test/` 루트에 `v23a`, `/test/daily-trend-viewer/`, `/test/office/`, `/test/edito/`, `/test/remix/`, `/test/download/urikkiri-v23.apk`).
 - 즉 `test`는 여러 프로젝트가 한 사이트에 모여 있는 **개발·미리보기 저장소**이고, `our-map`은 **우리끼리만 배포하는 라이브 저장소**입니다.
 
 `config.js`에는 실제 프로젝트 URL과 **publishable 키**가 들어 있습니다. 이 값은 배포되는 공개 파일에 원래 포함되는 종류의 키이지만, **문서·이슈·커밋 메시지에 옮겨 적지 마세요**(7번 참고). 그 외의 키(`service_role`, DB 비밀번호, Management/Personal Access Token)는 이 저장소에 절대 넣지 않습니다.
@@ -250,7 +250,7 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 - [ ] (선택) 오래된 위치·동선·메시지 자동 정리(보존 기간 정책).
 - [ ] (선택) 그룹 초대 코드 만료/재발급, 친구 차단, 알림 세부 설정 등 확장.
 
-> 참고: 이 저장소와 별개로 `test` 사이트에는 **office(비서실)**, **edito(사진 편집)**, **studio(리믹스 스튜디오)** 등 다른 프로젝트도 함께 배포되어 있습니다. `our-map` 작업과는 무관합니다.
+> 참고: 이 저장소와 별개로 `test` 사이트에는 **office(비서실) `/test/office/`**, **edito(사진 편집) `/test/edito/`**, **remix(리믹스 스튜디오, 소스는 `studio` 저장소) `/test/remix/`** 등 다른 프로젝트도 함께 배포되어 있습니다. `our-map` 작업과는 무관합니다.
 
 ---
 
