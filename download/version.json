@@ -1,0 +1,9 @@
+{
+  "latest": "v24-android-1.0",
+  "apk": "urikkiri-v24.apk",
+  "url": "https://newsyntaxerror.github.io/test/download/urikkiri-v24.apk",
+  "urlApp": "https://github.com/newsyntaxerror/test/raw/gh-pages/download/urikkiri-v24.apk",
+  "size": 820357,
+  "updated": "2026-12-01",
+  "notes": "v24: 이동 중 3초 전송·부드러운 핀 이동·속력 배지, 서비스워커 즉시 반영"
+}

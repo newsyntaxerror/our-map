@@ -24,7 +24,9 @@
 <link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="./styles.css?v=21">
+<link rel="stylesheet" href="./vendor/maplibre/maplibre-gl.css">
+<link rel="stylesheet" href="./styles.css?v=26a">
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <script>
   /* 화면 확인용: 콘솔 에러를 남겨 두면 개발자도구 없이도 읽을 수 있습니다. */
   window.__ERRORS__ = [];
@@ -120,7 +122,7 @@
     </p>
 
     <p class="install-note">아이폰은 사파리 <b>공유 → 홈 화면에 추가</b>로 앱처럼 쓸 수 있어요.</p>
-    <p class="app-ver app-ver--join">우리끼리 <b id="appVerJoin">v21</b></p>
+    <p class="app-ver app-ver--join">우리끼리 <b id="appVerJoin">v26a</b><span id="apkJoinNote" hidden></span></p>
   </div>
 </div>
 
@@ -227,6 +229,38 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.4v2.4M12 19.2v2.4M2.4 12h2.4M19.2 12h2.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
   </button>
 
+  <!-- 지도 위: 지도 스타일 바꾸기 -->
+  <div class="map-style" id="mapStyle">
+    <div class="map-style-menu" id="mapStyleMenu" role="menu" aria-label="지도 스타일 고르기" hidden>
+      <p class="map-style-title">지도 스타일</p>
+      <button class="map-opt is-on" type="button" role="menuitemradio" aria-checked="true" data-map-style="liberty">
+        <span class="map-opt-swatch map-opt-swatch--liberty" aria-hidden="true"></span>
+        <span class="map-opt-text"><b>파스텔</b><em>Liberty</em></span>
+        <span class="map-opt-check" aria-hidden="true">✓</span>
+      </button>
+      <button class="map-opt" type="button" role="menuitemradio" aria-checked="false" data-map-style="positron">
+        <span class="map-opt-swatch map-opt-swatch--positron" aria-hidden="true"></span>
+        <span class="map-opt-text"><b>미니멀</b><em>Positron</em></span>
+        <span class="map-opt-check" aria-hidden="true">✓</span>
+      </button>
+      <button class="map-opt" type="button" role="menuitemradio" aria-checked="false" data-map-style="bright">
+        <span class="map-opt-swatch map-opt-swatch--bright" aria-hidden="true"></span>
+        <span class="map-opt-text"><b>밝게</b><em>Bright</em></span>
+        <span class="map-opt-check" aria-hidden="true">✓</span>
+      </button>
+      <button class="map-opt" type="button" role="menuitemradio" aria-checked="false" data-map-style="dark">
+        <span class="map-opt-swatch map-opt-swatch--dark" aria-hidden="true"></span>
+        <span class="map-opt-text"><b>다크</b><em>Dark</em></span>
+        <span class="map-opt-check" aria-hidden="true">✓</span>
+      </button>
+      <p class="map-style-note" id="mapStyleNote" hidden>벡터 지도를 못 불러와 OSM으로 대신 보여줘요</p>
+    </div>
+    <button class="map-btn" id="btnMapStyle" type="button" aria-label="지도 스타일 바꾸기" aria-haspopup="menu" aria-expanded="false" title="지도 스타일">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4 20 7.6l-8 4.2-8-4.2 8-4.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m4 12 8 4.2 8-4.2M4 16.4l8 4.2 8-4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="map-btn-dot" id="mapStyleDot" data-style="liberty" aria-hidden="true"></span>
+    </button>
+  </div>
+
   <!-- 시트를 접었을 때: 메뉴 다시 열기 -->
   <button class="sheet-open" id="sheetOpen" type="button" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14.5 12 8.5 18 14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -243,6 +277,19 @@
   <div class="poke-layer" id="pokeLayer" aria-hidden="true"></div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- 안드로이드 앱(APK) 새 버전 안내 — 앱 안에서만 뜨며, 최신이면 숨김 -->
+  <div class="apkup" id="apkUp" hidden role="alert">
+    <button class="apkup-go" id="apkUpGo" type="button">
+      <span class="apkup-ico" aria-hidden="true">⬆️</span>
+      <span class="apkup-body">
+        <b class="apkup-title">새 앱 버전이 있어요</b>
+        <span class="apkup-text" id="apkUpText">— → —</span>
+      </span>
+    </button>
+    <button class="apkup-mini" id="apkUpCopy" type="button" aria-label="다운로드 주소 복사" title="다운로드 주소 복사">⧉</button>
+    <button class="apkup-x" id="apkUpClose" type="button" aria-label="닫기">✕</button>
+  </div>
 
   <!-- 사람 상세 · 동선 -->
   <div class="modal" id="memberModal" hidden>
@@ -313,7 +360,12 @@
           <button class="btn btn--ghost" id="mNotifAsk" type="button">알림 켜기</button>
         </div>
 
-        <p class="app-ver">우리끼리 <b id="appVer">v21</b> · 수정할 때마다 버전이 올라가요</p>
+        <p class="app-ver">우리끼리 <b id="appVer">v26a</b> · 수정할 때마다 버전이 올라가요</p>
+
+        <p class="app-ver app-ver--apk" id="appVerApk" hidden>
+          설치한 앱 <b id="apkVerNow">—</b> · <span class="apk-ver-state" id="apkVerState">—</span>
+          <button class="app-ver-btn" id="apkVerUpdate" type="button" hidden>업데이트</button>
+        </p>
 
         <div class="batt-edit" id="mBatt" hidden>
           <span class="field-label">배터리 표시 <em>이 브라우저는 배터리 정보를 막고 있어요</em></span>
@@ -500,7 +552,9 @@
 </main>
 
 <script src="./vendor/leaflet/leaflet.js"></script>
-<script src="./config.js?v=21"></script>
-<script src="./app.js?v=21"></script>
+<script src="./vendor/maplibre/maplibre-gl.js"></script>
+<script src="./vendor/maplibre-gl-leaflet/leaflet-maplibre-gl.js"></script>
+<script src="./config.js?v=26a"></script>
+<script src="./app.js?v=26a"></script>
 </body>
 </html>

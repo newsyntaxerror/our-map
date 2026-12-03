@@ -7,6 +7,7 @@
      Supabase 대시보드 → Project Settings → API 의 값으로 바꿔 주세요.
    · 표 구조는 supabase_schema.sql 을 SQL Editor 에 붙여넣고 RUN 하면
      만들어집니다(프로필 · 친구 관계 · 위치 · 이동 기록 · 1:1 메시지).
+   · 지도는 OpenFreeMap 벡터 지도(무료·키 없음)를 씁니다. 따로 넣을 키가 없습니다.
    ───────────────────────────────────────────────────────────── */
 
 window.APP_CONFIG = {

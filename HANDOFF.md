@@ -2,9 +2,9 @@
 
 다른 AI/개발자가 이 프로젝트를 **바로 이어받을 수 있도록** 정리한 인수인계 문서입니다.
 
-- **마지막 업데이트**: 2026-11-30
-- **현재 라이브 버전**: `v21` (`our-map` · <https://newsyntaxerror.github.io/our-map/>)
-- **다음 버전(테스트판)**: `v23a` (`test` · <https://newsyntaxerror.github.io/test/>) — 사용자 검수 대기
+- **마지막 업데이트**: 2026-12-03
+- **현재 라이브 버전**: `v26a` (`our-map` · <https://newsyntaxerror.github.io/our-map/>)
+- **테스트판**: `v26a` (`test` · <https://newsyntaxerror.github.io/test/>) — 라이브와 같은 코드
 - **읽는 순서**: 1 → 4 → 5(다음 할 일) → 6(운영 규칙). 코드만 급하면 2번과 6번만 봐도 됩니다.
 - 사용자용 상세 설명은 같은 저장소의 [`README.md`](./README.md)에 있습니다.
 
@@ -17,9 +17,9 @@
 | 서비스명 | **우리끼리** (repo: `our-map`) |
 | 한 줄 소개 | 광고 없는 **지인·가족 전용** 위치 공유 + 1:1·그룹 실시간 채팅 |
 | 라이브 URL | <https://newsyntaxerror.github.io/our-map/> |
-| 현재 라이브 버전 | **`v21`** (`app.js`의 `APP_VERSION`, `sw.js`의 `urikkiri-v21`) |
-| 테스트(다음 버전) URL | <https://newsyntaxerror.github.io/test/> — **`v23a`** (repo `test`, `gh-pages` 브랜치) |
-| 안드로이드 앱 | `test` 저장소 `android/`의 WebView 껍데기 앱 (**백그라운드 위치 공유**) · 디버그 APK <https://newsyntaxerror.github.io/test/download/urikkiri-v23.apk> |
+| 현재 라이브 버전 | **`v26a`** (`app.js`의 `APP_VERSION`, `sw.js`의 `urikkiri-v26a`) |
+| 테스트(다음 버전) URL | <https://newsyntaxerror.github.io/test/> — **`v26a`** (repo `test`, `gh-pages` 브랜치) |
+| 안드로이드 앱 | `test` 저장소 `android/`의 WebView 껍데기 앱 (**백그라운드 위치 공유**) · 디버그 APK <https://newsyntaxerror.github.io/test/download/urikkiri-v24.apk> |
 | 배포 | `main` 브랜치 루트 → **GitHub Pages** 자동 배포 (push 후 약 1분) |
 | 저장소 공개 범위 | **공개(Public)** — 7번 보안 규칙 필독 (`test` 저장소도 공개) |
 
@@ -27,8 +27,8 @@
 
 - 순수 **HTML / CSS / Vanilla JS** (프레임워크·빌드 도구·번들러 없음, 파일을 직접 수정)
 - 지도
-  - **라이브 `v21`**: **Leaflet.js** + **OpenStreetMap** 타일 (`vendor/leaflet/`에 로컬 사본)
-  - **테스트 `v23a`**: **MapLibre GL** + **OpenFreeMap 벡터 지도** (`vendor/maplibre/`, `styles/*.json`) — **키·가입 불필요**, WebGL이 없으면 OSM 타일로 자동 대체
+  - **현재 라이브 `v26a` = 테스트판과 같은 코드**: **MapLibre GL** + **OpenFreeMap 벡터 지도** (`vendor/maplibre/`, `styles/*.json`) — **키·가입 불필요**, WebGL이 없으면 OSM 타일로 자동 대체
+  - `v21`까지는 **Leaflet.js** + **OpenStreetMap** 타일이었고, 그 자산(`vendor/leaflet/`)은 오프라인 대체용으로 그대로 남아 있습니다.
 - 장소·업종: OSM **Nominatim** 역지오코딩(`/reverse`) + **Overpass API** 보강 (결과 30일 캐시)
 - 백엔드: **Supabase** — PostgreSQL + `SECURITY DEFINER` RPC + Realtime broadcast
   (라이브·테스트가 **같은 Supabase 프로젝트**를 씁니다. 테스트판에서 만든 계정·위치는 라이브에서도 보입니다.)
@@ -37,7 +37,7 @@
 
 **설계 원칙**
 
-- 웹앱은 설치 없이 링크만 열면 동작. iPhone은 사파리 **공유 → 홈 화면에 추가**로 앱처럼 사용. 안드로이드는 APK를 설치하면 **화면이 꺼져도** 위치가 공유됩니다(v23a).
+- 안드로이드는 APK를 설치하면 **화면이 꺼져도** 위치가 공유됩니다(`v24-android-1.0`).
 - **고스트 모드 없음** — 앱이 켜져 있는 동안(안드로이드 앱은 자동 갱신 ON인 동안)에는 항상 위치를 공유한다.
 - 위치·동선·채팅은 **친구(accepted) 또는 같은 그룹** 안에서만 보인다.
 - 클라이언트는 표를 직접 읽고 쓰지 못하고, **RPC만** 호출한다.
@@ -46,7 +46,7 @@
 
 ## 2. 저장소 구조와 DB 스키마
 
-### 2-1. 배포되는 파일 (라이브 `v21` · `our-map/main` 루트)
+### 2-1. 배포되는 파일 (라이브 `v26a` · `our-map/main` 루트)
 
 ```
 index.html            화면 뼈대 (시작 화면·지도·친구/채팅/그룹 탭·상세 시트·채팅)
@@ -55,13 +55,18 @@ app.js                앱 로직 전부 (프로필·친구·위치·체류·동�
 config.js             Supabase URL + Publishable key, REFRESH_SECONDS
 sw.js                 서비스 워커 (껍데기 캐시, CACHE = 'urikkiri-vNN')
 manifest.json         PWA 매니페스트 (홈 화면 추가용)
-vendor/leaflet/       Leaflet 라이브러리 로컬 사본
+styles/               OpenFreeMap 벡터 지도 스타일 4종 (지명 한국어 우선)
+subway-lines.geojson  지하철 호선별 선로 36개 노선 (v26)
+vendor/maplibre/ · vendor/maplibre-gl-leaflet/
+                      벡터 지도 라이브러리 + Leaflet 연결
+vendor/leaflet/       Leaflet 라이브러리 로컬 사본 (OSM 대체용)
+download/version.json 안드로이드 앱 최신 버전 안내 (앱 안에서만 조회)
 icons/                앱 아이콘 (192 / 512 / apple-touch)
 ```
 
 배포에 쓰이지 않는 것: `README.md`, `HANDOFF.md`, `preview*.png`, `screenshots/`, `tools/`, `*.sql`
 
-### 2-1b. 테스트판 `v23a`에서 **추가되는** 파일 (`test` 저장소 `main` 브랜치)
+### 2-1b. 테스트판에서 쓰던 파일 — `v26a`부터는 **라이브에도 같은 파일이 있습니다**
 
 ```
 styles/liberty.json · positron.json · bright.json · dark.json
@@ -74,7 +79,8 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
                       APK 빌드 워크플로 (JDK17 + Gradle 8.7, assembleDebug → 아티팩트)
 ```
 
-- `test` 저장소의 `main`은 **다음 버전 소스**, `gh-pages` 브랜치가 **실제 서빙되는 사이트**입니다(`/test/` 루트에 `v23a`, `/test/daily-trend-viewer/`, `/test/office/`, `/test/edito/`, `/test/remix/`, `/test/download/urikkiri-v23.apk`).
+- `android/`·워크플로는 `test` 저장소에만 있습니다(라이브 `our-map`은 웹 파일만 배포).
+- `test` 저장소의 `main`은 **다음 버전 소스**, `gh-pages` 브랜치가 **실제 서빙되는 사이트**입니다(`/test/` 루트에 `v26a`, `/test/daily-trend-viewer/`, `/test/office/`, `/test/edito/`, `/test/remix/`, `/test/download/urikkiri-v24.apk`).
 - 즉 `test`는 여러 프로젝트가 한 사이트에 모여 있는 **개발·미리보기 저장소**이고, `our-map`은 **우리끼리만 배포하는 라이브 저장소**입니다.
 
 `config.js`에는 실제 프로젝트 URL과 **publishable 키**가 들어 있습니다. 이 값은 배포되는 공개 파일에 원래 포함되는 종류의 키이지만, **문서·이슈·커밋 메시지에 옮겨 적지 마세요**(7번 참고). 그 외의 키(`service_role`, DB 비밀번호, Management/Personal Access Token)는 이 저장소에 절대 넣지 않습니다.
@@ -87,7 +93,7 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 4. `supabase_v19.sql` — v19 추가분 (프로필 사진·이모지 콕·그룹 위치 숨김·그룹 안 읽음/읽은 사람 수)
 
 모두 `if not exists` / `create or replace` 형태라 **여러 번 실행해도 안전**합니다.
-`v20` ~ `v23a`는 **서버 표·함수 변경이 없습니다**(앱 코드만 바뀜). 이미 v19까지 적용된 프로젝트라면 SQL을 다시 실행할 필요가 없습니다.
+`v20` ~ `v26a`는 **서버 표·함수 변경이 없습니다**(앱 코드만 바뀜). 이미 v19까지 적용된 프로젝트라면 SQL을 다시 실행할 필요가 없습니다.
 
 ### 2-3. 표(table) 구성
 
@@ -118,7 +124,7 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 
 ## 3. 현재 구현 완료된 기능
 
-아래 목록은 **라이브 `v21`** 기준이고, 뒤의 두 묶음(지도·안드로이드)은 **테스트판 `v23a`에만** 들어 있습니다.
+아래 목록은 **라이브 `v26a`** 기준입니다(2026-12-03부로 테스트판 기능이 라이브에 모두 반영됨).
 
 **계정·로그인**
 
@@ -161,14 +167,17 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 - **자동 상태** — 상태 문구를 비워 두면 5분 이상 머문 곳의 장소·업종으로 `☕ ○○ · 12분째`처럼 대신 표시.
 - **온라인 초록 링 · `ON` 배지**(10분 넘게 갱신 없으면 오프라인 처리).
 
-**지도 (테스트판 `v23a`)**
+**지도 (라이브 `v26a`)**
 
 - 지도를 **OpenFreeMap 무료 벡터 지도(MapLibre GL)** 로 교체 — 확대해도 도로·건물·한글 지명이 선명하고 **키·가입이 필요 없음**(v22에서 문제였던 CARTO 무료 키 요구가 사라짐).
 - 오른쪽 아래 레이어 버튼 → **파스텔(Liberty, 기본) · 미니멀(Positron) · 밝게(Bright) · 다크(Dark)** 4종. 고른 스타일은 `localStorage`(`urikkiri.mapStyle.v1`)에 저장.
+- **지하철 호선 선로(v26)** — `subway-lines.geojson`(36개 노선, 14,719점)을 스타일 위·지명 라벨 아래에 얹어 호선별 색으로 그립니다. 줌 9 미만에서는 숨김.
+- **아파트·주거지 음영 제거(v26a)** — 4종 스타일 모두 `landuse=residential` 채움을 `fill-opacity: 0` 으로 두어 아파트 단지 위에 회색·베이지 덮개가 없습니다.
+- **아파트 단지명 우선(v26)** — 장소 판별 시 단지 내 상가보다 `landuse=residential`·`building=apartments` 단지명을 먼저 사용(Overpass 보강 + 미러 폴백).
 - 다크 지도에서는 핀 이름·상태·저작권 표시 색도 어두운 배경에 맞게 바뀜.
 - 벡터 지도를 못 그리는 환경(WebGL 꺼짐 등)에서는 **OSM 타일로 자동 대체**하고 메뉴 아래에 안내 문구를 띄움.
 
-**안드로이드 앱 (테스트판 `v23a`)**
+**안드로이드 앱 (`test` 저장소)**
 
 - `https://newsyntaxerror.github.io/test/`를 띄우는 **WebView 껍데기 앱** + **포그라운드 위치 서비스**.
 - 웹앱의 `syncNativeSharing()`이 앱 안에서만 `window.AndroidBridge.startSharing(...)` / `stopSharing()`을 호출(일반 브라우저에서는 아무 일도 없음). 자동 갱신 **ON** + 로그인 상태일 때 시작, **OFF** 또는 로그아웃이면 종료.
@@ -186,11 +195,12 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 
 ## 4. 현재 진행 중 / 막힌 부분 & 주의사항
 
-### 4-1. 지도 — `v23a`에서 해결, **라이브 반영만 남음**
+### 4-1. 지도 — 벡터 지도(`v26a`)로 **라이브 반영 완료**
 
 - **v22의 문제**: 기본으로 쓰던 **CARTO 래스터 타일**이 2026-09-25부터 무료 API 키를 요구 → 키 없이 부르면 워터마크 타일. v22는 `CARTO_KEY`(있으면 사용, 없으면 OSM + CSS 필터)와 스타일 4종 스위처로 임시 대응했습니다.
 - **v23에서 종결**: 지도를 **OpenFreeMap 벡터 지도**로 바꿔 **키 자체가 필요 없어졌습니다.** v22의 `CARTO_KEY` / CSS 필터 방식은 더 이상 쓰지 않습니다.
-- **남은 일**: 사용자가 폰에서 `v23a`를 확인하면 `our-map`에 반영(§6-1). 반영할 때 `styles/`(4개), `vendor/maplibre/`, `vendor/maplibre-gl-leaflet/` 파일이 **새로 추가**되므로 `sw.js`의 `SHELL` 목록과 `index.html`의 스크립트 태그도 함께 확인해야 합니다.
+- **2026-12-03 라이브 반영 완료**(`our-map/main`, `v26a`): `styles/` 4개, `subway-lines.geojson`, `vendor/maplibre/`, `vendor/maplibre-gl-leaflet/`, `download/version.json`이 라이브 저장소에도 들어갔고, `sw.js` SHELL·`index.html` 스크립트 태그도 함께 맞췄습니다.
+- **v26a에서 정리한 것**: 4종 스타일 모두 아파트·주거지(`landuse=residential`) 채움을 투명(`fill-opacity: 0`)으로 바꿔 음영이 보이지 않습니다. 처음부터 다시 넣지 마세요.
 - **주의**: OpenFreeMap도 공용 무료 서비스입니다. 개인 지인 규모를 넘겨 트래픽이 커지면 자체 타일 서버나 유료 제공처를 검토하세요.
 
 ### 4-2. Supabase 절전(일시정지) 방지 — 파일 준비 완료, **웹 UI로 추가만 하면 됨**
@@ -227,7 +237,7 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 
 - 앱을 **완전히 종료**하면 **백그라운드 GPS 추적 불가** → 상대 위치가 마지막 값으로 멈춤.
 - **잠금화면 푸시 알림 불가** (웹 푸시는 iOS 16.4+ 홈 화면 앱에서만, 그것도 앱이 살아 있을 때 신뢰도가 떨어짐).
-- **안드로이드는 v23a 앱으로 해결**되었습니다. iOS는 TestFlight 배포를 포함한 네이티브 래핑이 다음 단계입니다.
+- **안드로이드는 `v24-android-1.0` 앱으로 해결**되었습니다. iOS는 TestFlight 배포를 포함한 네이티브 래핑이 다음 단계입니다.
 
 ### 4-6. 그 밖의 알아둘 점
 
@@ -241,7 +251,7 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 
 ## 5. 다음 할 일 (이어받는 담당자 체크리스트)
 
-- [ ] **`v23a` 검수 → 라이브 반영**: 사용자가 폰(웹·안드로이드 앱)에서 확인하면 `test/main`의 변경분을 `our-map/main`에 반영. 버전 3종(`APP_VERSION`, `?v=`, `sw.js` 캐시명)과 **신규 파일**(`styles/` 4개, `vendor/maplibre/`, `vendor/maplibre-gl-leaflet/`)을 함께 올릴 것.
+- [x] **`v26a` 검수 → 라이브 반영** (2026-12-03 완료): `our-map/main`에 v24~v26a 웹 코드를 올렸습니다. 버전 3종(`APP_VERSION`, `?v=`, `sw.js` 캐시명)과 신규 파일(`styles/` 4개, `subway-lines.geojson`, `vendor/maplibre/`, `vendor/maplibre-gl-leaflet/`, `download/version.json`) 포함.
 - [ ] **Supabase 절전 방지**: `supabase-keepalive.yml`을 웹 UI로 `our-map`에 추가(4-2).
 - [ ] **데일리 트렌드 자동 수집**: `daily-trend-viewer.yml`을 웹 UI로 `test/main`에 추가하고 Workflow permissions를 Read and write로(4-4).
 - [ ] **APK 배포 방식 정하기**: 지금은 디버그 APK 수동 설치 → 릴리스 서명 + 다운로드 페이지(`test`의 `download/`) 정리.
@@ -261,7 +271,7 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
    - `index.html` → `styles.css?v=NN`, `config.js?v=NN`, `app.js?v=NN`
    - `sw.js` → `const CACHE = 'urikkiri-vNN'` (그리고 `SHELL` 목록의 `?v=` 값)
    - `v23a`처럼 **글자 꼬리(a)** 를 붙일 때는 `app.js`·`sw.js`·`index.html`의 `app.js?v=` 세 곳을 모두 같은 값으로 맞춥니다.
-2. **앱 코드는 최소 수정**: 요청받은 파일만 커밋합니다. 라이브 `v21` 코드(`index.html`, `app.js`, `styles.css`, `sw.js`, `config.js`)는 요청 없이 건드리지 않습니다.
+2. **앱 코드는 최소 수정**: 요청받은 파일만 커밋합니다. 라이브 `v26a` 코드(`index.html`, `app.js`, `styles.css`, `sw.js`, `config.js`, `styles/`)는 요청 없이 건드리지 않습니다.
 3. **테스트 계정·데이터는 검증 후 삭제**: 실사용자 데이터를 보존해야 합니다. 테스트용으로 만든 프로필·친구 관계·메시지·동선은 확인이 끝나면 지웁니다. (테스트판과 라이브가 **같은 Supabase 프로젝트**를 쓰므로 더 주의)
 4. **배포**: `main`에 push → GitHub Pages 빌드(약 1분) → 기기에서 새로고침(홈 화면 앱은 두 번 열면 갱신).
 5. **DB 변경**: SQL은 기존 파일을 고치지 말고 **새 파일**(예: `supabase_vNN.sql`)로 추가하고, README의 마이그레이션 목록에도 한 줄 더합니다. 여러 번 실행해도 안전하게(`if not exists`, `create or replace`).
@@ -286,7 +296,7 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 
 ## 8. 막혔을 때 확인할 것 (디버깅 팁)
 
-- **화면 버전 확인**: 내 정보 맨 아래 / 시작 화면 아래에 `우리끼리 vNN` 표시. 기대한 버전이 아니면 캐시 문제 → §6-1. (`/our-map/`=v21, `/test/`=v23a)
+- **화면 버전 확인**: 내 정보 맨 아래 / 시작 화면 아래에 `우리끼리 vNN` 표시. 기대한 버전이 아니면 캐시 문제 → §6-1. (`/our-map/`=v26a, `/test/`=v26a)
 - **콘솔 없이 에러 보기**: `index.html`이 `window.__ERRORS__`에 에러를 모읍니다. 콘솔에서 `window.__ERRORS__` 입력.
 - **지도가 회색/옛 타일**: 벡터 지도는 WebGL이 필요합니다. 메뉴 아래 "벡터 지도를 못 불러와 OSM으로 대신 보여줘요" 안내가 뜨면 WebGL이 꺼진 환경 → 브라우저 설정 확인.
 - **위치가 안 움직임**: HTTPS인지, 위치 권한이 허용인지, 앱이 백그라운드/종료 상태인지 확인(iOS PWA 한계, 4-5).
@@ -302,4 +312,4 @@ android/              안드로이드 껍데기 앱 (Kotlin · WebView + Locatio
 
 ### 한 줄 요약
 
-> **라이브는 `v21`(`our-map`), 다음 버전 `v23a`는 `test`에서 검수 대기 — OpenFreeMap 벡터 지도(키 불필요)와 안드로이드 백그라운드 위치 앱·APK 빌드까지 완료. 남은 숙제는 ① `v23a` 라이브 반영 ② Supabase 절전 방지·데일리 트렌드 워크플로를 웹 UI로 추가 ③ iOS 네이티브 래핑. 코드는 `app.js` 한 파일에 거의 다 있고, 서버는 RPC로만 잠겨 있음.**
+> **라이브는 `v26a`(`our-map`), 테스트판도 `v26a` — OpenFreeMap 벡터 지도(키 불필요)·지하철 호선 선로·아파트 단지명 우선·주거지 음영 제거·실시간 이동(v24)·안드로이드 백그라운드 위치 앱까지 반영 완료. 남은 숙제는 ① Supabase 절전 방지·데일리 트렌드 워크플로를 웹 UI로 추가 ② iOS 네이티브 래핑 ③ 릴리스 서명 APK. 코드는 `app.js` 한 파일에 거의 다 있고, 서버는 RPC로만 잠겨 있음.**

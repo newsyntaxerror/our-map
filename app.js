@@ -22,7 +22,179 @@
   const REFRESH_MS = Math.max(5, Number(CFG.REFRESH_SECONDS) || 10) * 1000;
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '오프라인'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v21';
+  const APP_VERSION = 'v26a';
+
+  /* ── 안드로이드 앱(APK) 버전 ──
+     앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
+     최신 버전은 download/version.json 을 먼저 보고(값이 있으면 그걸 사용),
+     못 읽으면 아래 LATEST_APK_VERSION 상수를 씁니다. */
+  const LATEST_APK_VERSION = 'v24-android-1.0';
+  const APK_VERSION_JSON = './download/version.json';
+  const APK_LATEST = {
+    version: LATEST_APK_VERSION,
+    url: 'https://newsyntaxerror.github.io/test/download/urikkiri-v24.apk',
+    urlApp: 'https://github.com/newsyntaxerror/test/raw/gh-pages/download/urikkiri-v24.apk',
+  };
+
+  /* ── 지도 스타일 — 벡터 지도(OpenFreeMap + MapLibre GL) ──
+     도로·건물·지명을 벡터로 그려서 확대해도(레티나 DPR 3) 선과 글자가 깨지지 않습니다.
+     · 스타일: styles/{positron,liberty,bright,dark}.json — 지명은 한국어 우선으로 다듬은 사본
+     · 타일·글꼴·아이콘: OpenFreeMap (무료·키 없음, https://openfreemap.org)
+     · 벡터를 못 쓰는 환경(WebGL 꺼짐 등)에서는 OSM 래스터 타일로 자동 대체합니다. */
+  const MAP_STYLE_KEY = 'urikkiri.mapStyle.v1';
+  const MAP_ATTR_OSM = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자';
+  const MAP_ATTR_VECTOR = MAP_ATTR_OSM
+    + ' · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>'
+    + ' · <a href="https://www.openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a>';
+  const OSM_TILE = { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: MAP_ATTR_OSM, subdomains: 'abc' };
+  const vectorStyleUrl = (name) => './styles/' + name + '.json?v=26a';
+  const MAP_STYLES = {
+    positron: {
+      name: '미니멀', sub: 'Positron', dark: false, vector: 'positron',
+      fallback: Object.assign({}, OSM_TILE, { filter: 'grayscale(.88) brightness(1.07) contrast(.9)' }),
+    },
+    liberty: {
+      name: '파스텔', sub: 'Liberty', dark: false, vector: 'liberty',
+      fallback: Object.assign({}, OSM_TILE, { filter: 'saturate(.55) brightness(1.05) contrast(.92)' }),
+    },
+    bright: {
+      name: '밝게', sub: 'Bright', dark: false, vector: 'bright',
+      fallback: Object.assign({}, OSM_TILE, { filter: 'none' }),
+    },
+    dark: {
+      name: '다크', sub: 'Dark', dark: true, vector: 'dark',
+      fallback: Object.assign({}, OSM_TILE, { filter: 'invert(1) hue-rotate(180deg) brightness(.98) contrast(1.05) saturate(.72)' }),
+    },
+  };
+  const MAP_STYLE_ORDER = ['liberty', 'positron', 'bright', 'dark'];
+  const MAP_STYLE_DEFAULT = 'liberty';
+  const mapStyleKey = (key) => (Object.prototype.hasOwnProperty.call(MAP_STYLES, key) ? key : MAP_STYLE_DEFAULT);
+
+  /* 벡터를 못 쓰는 환경에서만 쓰는 OSM 래스터 대체 타일 */
+  function mapTileSource(key) {
+    return MAP_STYLES[mapStyleKey(key)].fallback;
+  }
+
+  /* ── v26. 지하철 호선별 선로 (무료 · 키 없음) ──
+     · subway-lines.geojson: OSM 노선(route=subway/light_rail/train)에서 뽑아 5자리 반올림·단순화한 선로
+     · 벡터 지도(MapLibre GL) 안에 GeoJSON 소스·레이어로 얹어 호선 공식 색으로 그린다.
+     · 스타일을 바꾸면 MapLibre 지도가 새로 만들어지므로, style 이 load 될 때마다 다시 얹는다. */
+  const SUBWAY_URL = './subway-lines.geojson?v=26a';
+  const SUBWAY_SRC = 'subway-lines';
+  const SUBWAY_CASING = 'subway-lines-casing';
+  const SUBWAY_LINE = 'subway-lines-line';
+  const SUBWAY_MIN_ZOOM = 9;          // 이보다 축소하면 선로가 뭉쳐서 숨긴다
+
+  function loadSubwayData() {
+    if (state.subway) return Promise.resolve(state.subway);
+    if (state.subwayLoad) return state.subwayLoad;
+    state.subwayLoad = fetch(SUBWAY_URL, { cache: 'force-cache' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.features && d.features.length) state.subway = d;
+        return state.subway;
+      })
+      .catch(() => null)
+      .then((d) => { if (!d) state.subwayLoad = null; return d; });
+    return state.subwayLoad;
+  }
+
+  /* 지명(심벌) 레이어 중 첫 번째 앞에 넣어야 역·지명 이름이 선로 위에 온다 */
+  function subwayFirstSymbol(glMap) {
+    const layers = (glMap.getStyle() || {}).layers || [];
+    for (let i = 0; i < layers.length; i++) {
+      if (layers[i].type === 'symbol') return layers[i].id;
+    }
+    return undefined;
+  }
+
+  /* 다크 지도에서는 어두운 노선색이 배경에 묻히므로, 같은 색을 조금 밝게 만든 사본을 쓴다 */
+  let subwayDarkData = null;
+
+  function lightenColor(hex, k) {
+    const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return hex;
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    const mix = (v) => Math.round(v + (255 - v) * k);
+    return '#' + [mix(r), mix(g), mix(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  function subwayDataFor(dark) {
+    if (!dark || !state.subway) return state.subway;
+    if (!subwayDarkData) {
+      subwayDarkData = Object.assign({}, state.subway, {
+        features: state.subway.features.map((f) => ({
+          type: 'Feature',
+          properties: Object.assign({}, f.properties, { c: lightenColor(f.properties.c, 0.45) }),
+          geometry: f.geometry,
+        })),
+      });
+    }
+    return subwayDarkData;
+  }
+
+  function addSubwayLayers(glMap, dark) {
+    const data = subwayDataFor(dark);
+    if (!glMap || !data) return;
+    let loaded = false;
+    try { loaded = glMap.isStyleLoaded(); } catch (e) { loaded = false; }
+    if (!loaded) return;
+    const src = glMap.getSource(SUBWAY_SRC);
+    if (src) {
+      try { src.setData(data); } catch (e) {}
+      return;
+    }
+    try {
+      glMap.addSource(SUBWAY_SRC, { type: 'geojson', data: data });
+      const before = subwayFirstSymbol(glMap);
+      const casing = {
+        id: SUBWAY_CASING,
+        type: 'line',
+        source: SUBWAY_SRC,
+        minzoom: SUBWAY_MIN_ZOOM,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': dark ? '#0b1220' : '#ffffff',
+          'line-opacity': dark ? 0.7 : 0.9,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.4, 13, 4.6, 16, 8.4],
+        },
+      };
+      const line = {
+        id: SUBWAY_LINE,
+        type: 'line',
+        source: SUBWAY_SRC,
+        minzoom: SUBWAY_MIN_ZOOM,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['coalesce', ['to-color', ['get', 'c']], '#6B7280'],
+          'line-opacity': 0.95,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.2, 13, 2.6, 16, 5.4],
+        },
+      };
+      if (before) {
+        glMap.addLayer(casing, before);
+        glMap.addLayer(line, before);
+      } else {
+        glMap.addLayer(casing);
+        glMap.addLayer(line);
+      }
+    } catch (e) {}
+  }
+
+  /* 스타일 로드 직후 + 데이터가 늦게 도착했을 때 한 번 더 */
+  function addSubwayOnLoad(glMap, key) {
+    const dark = !!MAP_STYLES[key].dark;
+    addSubwayLayers(glMap, dark);
+    loadSubwayData().then(() => {
+      if (state.mapStyle !== key || !state.glLayer) return;
+      let cur = null;
+      try { cur = state.glLayer.getMaplibreMap(); } catch (e) { cur = null; }
+      if (cur !== glMap) return;
+      addSubwayLayers(glMap, dark);
+    });
+  }
+
   const EMOJIS = ['🙂', '🙌', '🏃', '🚇', '💼', '🏠', '🍜', '😴'];
   const POKE_EMOJIS = ['👋', '❤️', '☕', '📍', '😆'];
   const AUTO_STATUS_MIN_MS = 5 * 60 * 1000;    // 5분 이상 머문 곳은 자동 상태로
@@ -45,6 +217,21 @@
   const STAY_GAP_MAX_MS = 30 * 60 * 1000;     // 기록 사이가 이보다 벌어지면 다른 체류로 본다
   const MOVE_KMH = 2;                   // 이 속도 이상이면 '이동 중'
   const HISTORY_MAX = 240;
+
+  /* ── v24 실시간 이동 ──
+     · 이동 중에는 3초마다 위치를 보내고, 정지 중에는 20초 하트비트만 보낸다.
+     · 친구 쪽은 '누군가 이동 중'일 때 4초마다, 아니면 10초마다 새 위치를 받아온다.
+     · 새 좌표는 requestAnimationFrame 으로 부드럽게 이어 그린다(튀지 않게). */
+  const PUBLISH_MOVING_MS = 3000;       // 이동 중 위치 전송 간격
+  const PUBLISH_IDLE_MS = 20000;        // 정지 중 하트비트 간격
+  const PUBLISH_MIN_MOVE_M = 2.5;       // 이만큼 움직였을 때만 '새 위치'로 보낸다(GPS 잔떨림 방지)
+  const FEED_FAST_MS = 4000;            // 누군가 이동 중일 때 친구 위치 갱신 주기
+  const FEED_IDLE_MS = 10000;           // 평소 갱신 주기
+  const FEED_HIDDEN_MS = 20000;         // 화면이 꺼져 있을 때
+  const TWEEN_MIN_MS = 700;             // 좌표가 바뀔 때 핀이 미끄러지는 최소 시간
+  const TWEEN_MAX_MS = 1500;            // 최대 시간(멀리 뛰었을 때도 이 이상 끌지 않는다)
+  const SPEED_EMA = 0.45;               // 속도 평활 계수(작을수록 부드럽고 둔함)
+  const SPEED_MAX_KMH = 160;            // 표시 상한(튀는 값 방지)
   const HISTORY_MAX_MS = 6 * 60 * 60 * 1000;
 
   const ME_KEY = 'urikkiri.me.v1';
@@ -326,19 +513,109 @@
     return h + '시간' + (m ? ' ' + m + '분' : '');
   }
 
-  /* ── 이동 속도 ── */
+  /* ── 이동 속도 ──
+     · 서버가 준 speed_kmh 가 없거나 0 이면 '이전 좌표 + 시간차'로 계산한다.
+     · 사람마다 마지막으로 본 위치·시각(state.pinLive)을 두고 부드럽게 평활한다. */
+  const SPEED_TIERS = {
+    walk:  { key: 'walk',  ico: '🚶', label: '걷는 중',          color: '#0fb9a3', ref: 6 },
+    bike:  { key: 'bike',  ico: '🛴', label: '자전거·킥보드',   color: '#0ea5e9', ref: 18 },
+    car:   { key: 'car',   ico: '🚗', label: '차량',              color: '#f59e0b', ref: 60 },
+  };
+
   function moveKind(kmh) {
     if (kmh == null || !isFinite(kmh) || kmh < MOVE_KMH) return null;
-    if (kmh >= 20) return { ico: '🚗', label: '차량' };
-    if (kmh >= 7) return { ico: '🏃', label: '빠르게 이동' };
-    return { ico: '🚶', label: '걷는 중' };
+    if (kmh >= 20) return SPEED_TIERS.car;
+    if (kmh >= 7) return SPEED_TIERS.bike;
+    return SPEED_TIERS.walk;
+  }
+
+  /* 세기 0~1 (aura·꼬리 크기) */
+  function speedRatio(kmh) {
+    const t = moveKind(kmh);
+    if (!t) return 0;
+    return Math.max(0.28, Math.min(1, kmh / t.ref));
+  }
+
+  /* 서버가 준 속도는 '최근 것'일 때만 믿습니다.
+     1분 넘게 갱신이 없으면 보내던 사람이 멈췄거나 앱이 꺼진 것이므로 속도 표시를 끕니다.
+     (멈추면 0을 보내지만, 앱이 꺼지면 마지막 값이 그대로 남기 때문) */
+  function freshSpeed(m) {
+    const raw = (m && typeof m.speed_kmh === 'number' && isFinite(m.speed_kmh) && m.speed_kmh > 0) ? m.speed_kmh : null;
+    if (raw == null) return 0;
+    const at = m.updated_at ? new Date(m.updated_at).getTime() : 0;
+    if (at && Date.now() - at > 60 * 1000) return 0;
+    return raw;
+  }
+
+  /* 지금 이 사람의 속도(km/h). 좌표 차이로 계산한 값 → 서버값 순서. */
+  function speedOf(m) {
+    if (!m) return 0;
+    const live = state.pinLive.get(m.user_id);
+    if (live && live.kmh != null) return live.kmh;
+    return freshSpeed(m);
+  }
+
+  /* 좌표가 새로 들어올 때마다 속도·방향을 갱신한다.
+     · 움직인 거리가 2m 미만이면 '그자리'로 보고 8초 뒤 0 으로 떨어뜨린다.
+     · 서버 속도가 있으면 그 값을, 없으면 거리/시간으로 계산한 값을 쓴다. */
+  function trackLive(m, now) {
+    if (!m || !m.user_id || m.lat == null || m.lng == null || !isFinite(m.lat) || !isFinite(m.lng)) return;
+    const t = now || Date.now();
+    const prev = state.pinLive.get(m.user_id);
+    const raw = freshSpeed(m) || null;
+    let next = { lat: Number(m.lat), lng: Number(m.lng), t: t, kmh: 0, head: prev ? prev.head : null };
+
+    if (!prev) {
+      next.kmh = freshSpeed(m);
+      state.pinLive.set(m.user_id, next);
+      return;
+    }
+
+    const d = haversine(prev, next);
+    const dt = (t - prev.t) / 1000;
+    const moved = d >= 2;
+
+    let measured = null;
+    if (moved && dt >= 0.8 && dt <= 120) {
+      const calc = (d / dt) * 3.6;
+      if (calc <= 220) measured = calc;
+      if (d >= 3) {
+        const hd = headingDeg(prev, next);
+        if (isFinite(hd)) next.head = hd;
+      }
+    }
+
+    let base;
+    if (raw != null && raw >= MOVE_KMH) base = raw;
+    else if (measured != null) base = measured;
+    else if (raw != null) base = raw;
+    else base = prev.kmh || 0;
+
+    /* 정지 판정: 8초 넘게 2m 안에 머물렀으면 속도 0 */
+    if (!moved && t - prev.t > 8000) base = 0;
+
+    base = Math.max(0, Math.min(SPEED_MAX_KMH, base));
+    const smooth = (prev.kmh > 0 && base > 0) ? (prev.kmh * (1 - SPEED_EMA) + base * SPEED_EMA) : base;
+    next.kmh = smooth < 1.2 ? 0 : smooth;
+    /* 움직이지 않았으면 '마지막으로 움직인 시각'을 유지해야 정지 판정이 된다 */
+    if (!moved) next.t = prev.t;
+    state.pinLive.set(m.user_id, next);
+  }
+
+  function headingDeg(a, b) {
+    const φ1 = a.lat * Math.PI / 180;
+    const φ2 = b.lat * Math.PI / 180;
+    const Δλ = (b.lng - a.lng) * Math.PI / 180;
+    const y = Math.sin(Δλ) * Math.cos(φ2);
+    const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   }
 
   function speedText(m) {
-    if (!m || m.speed_kmh == null || !isFinite(m.speed_kmh)) return '';
-    const k = moveKind(m.speed_kmh);
+    const kmh = speedOf(m);
+    const k = moveKind(kmh);
     if (!k) return '';
-    return k.ico + ' ' + Math.max(1, Math.round(m.speed_kmh)) + 'km/h';
+    return k.ico + ' ' + Math.max(1, Math.round(kmh)) + 'km/h';
   }
 
   function activityText(m) {
@@ -465,6 +742,7 @@
     'groupMsg', 'groupSubmit', 'groupCancel',
     'btnSheetHide', 'btnAddFriend2', 'reqBox', 'reqCount', 'reqList',
     'fabLocate', 'sheetOpen', 'sheetOpenBadge',
+    'mapStyle', 'btnMapStyle', 'mapStyleMenu', 'mapStyleDot', 'mapStyleNote',
     'panelFriends', 'panelChat', 'memberList', 'btnUpdate', 'updateSub', 'btnAuto', 'btnCopy',
     'convoList', 'toast',
     'memberModal', 'mCard', 'mAvatar', 'mName', 'mStatus', 'mRows', 'mEdit', 'mNickInput',
@@ -472,7 +750,9 @@
     'mRouteBlock', 'mRouteSum', 'mRouteHint', 'mRouteOpen',
     'mPokeBlock', 'mPokeBtns', 'mMuteRow', 'mMute',
     'mPhotoInput', 'mPhotoPreview', 'mPhotoPick', 'mPhotoClear',
-    'mNotifState', 'mNotifAsk', 'appVer', 'appVerJoin',
+    'mNotifState', 'mNotifAsk', 'appVer', 'appVerJoin', 'apkJoinNote',
+    'appVerApk', 'apkVerNow', 'apkVerState', 'apkVerUpdate',
+    'apkUp', 'apkUpGo', 'apkUpText', 'apkUpCopy', 'apkUpClose',
     'notice', 'noticeIco', 'noticeTitle', 'noticeText', 'noticeClose', 'pokeLayer',
     'routeView', 'rvBack', 'rvClose', 'rvWho', 'rvMeta', 'rvTlToggle', 'rvTlLabel',
     'rvTimeline', 'rvTlCount', 'rvTlHide', 'rvTlList',
@@ -494,8 +774,25 @@
     messages: new Map(),      // friend_id → 메시지 배열
     memberSortAt: new Map(),  // 정렬용
     map: null,
+    mapStyle: mapStyleKey(LS.get(MAP_STYLE_KEY, MAP_STYLE_DEFAULT)),  // 지도 스타일
+    tile: null,               // 현재 OSM 래스터 타일 레이어(대체용)
+    glLayer: null,            // 현재 벡터 지도 레이어(MapLibre GL)
+    styleTimer: null,         // 벡터 스타일 로드 감시 타이머
+    vecAttr: '',              // 벡터 지도 저작권 표시
+    ovpAt: 0,                 // 마지막으로 성공한 Overpass 주소(미러 전환용)
+    subway: null,             // 지하철 선로 GeoJSON(한 번만 받아 둠)
+    subwayLoad: null,         // 지하철 선로 요청 Promise
+    routeCasing: null,        // 동선 테두리 폴리라인(다크 지도에서 색 반전용)
     markers: new Map(),
     markerSig: new Map(),
+    pinTween: new Map(),   // user_id → { from, to, t0, dur } 진행 중인 핀 이동
+    pinLive: new Map(),    // user_id → { lat, lng, t, kmh, head } 마지막으로 본 위치·속도·방향
+    animId: null,          // rAF 핸들
+    feedTimer: null,       // 친구 위치 빠른 갱신 타이머
+    lastFeedAt: 0,         // 마지막으로 친구 목록을 받아온 시각
+    lastPubPos: null,      // 마지막으로 서버에 보낸 좌표
+    rtSignals: 0,          // 받은 실시간 신호 수(검증용)
+    lastGroupsAt: 0,       // 그룹 목록을 마지막으로 받아온 시각
     routeGroup: null,
     routeFor: null,
     routeView: null,       // 상세 동선을 보고 있는 사용자 user_id
@@ -523,6 +820,7 @@
     geoDenied: false,
     geoFallback: false,    // 정밀 위치 실패 → 네트워크 위치로 받은 상태
     toastTimer: null,
+    apkDismissed: false,   // 이번에 연 동안만 닫기 (새로고침·앱 재실행 시 다시 안내)
     selectedEmoji: null,
     feedReq: null,
     feedQueued: false,
@@ -563,8 +861,13 @@
      · Nominatim 역지오코딩: 장소 이름이 없을 때 도로명·동 이름으로 채운다.
      · 좌표(소수 4자리) 캐시(메모리 + localStorage) + 1.2초 간격 큐 → 같은 곳을 두 번 묻지 않고 429 를 피한다. */
   const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse';
-  const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-  const PLACE_LS_KEY = 'urikkiri.places.v1';
+  /* v26: Overpass 주 서버가 붐빌 때(502·과부하) 다른 공개 미러로 넘어간다. 성공한 곳을 기억해 다음엔 그것부터 쓴다 */
+  const OVERPASS_URLS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+  ];
+  const PLACE_LS_KEY = 'urikkiri.places.v2';      // v26: 아파트 단지명 우선 판별로 캐시 키를 올림
   const PLACE_TTL_MS = 30 * 24 * 3600 * 1000;    // 찾은 곳은 30일 캐시
   const PLACE_FAIL_TTL_MS = 10 * 60 * 1000;      // 못 찾은 곳은 10분 뒤 다시 시도
   const PLACE_GAP_MS = 1200;                     // API 예절: 초당 1회 이하
@@ -617,7 +920,7 @@
 
   /* 이름에 들어 있는 말로 업종을 한 번 더 다듬는다 (예: '스킨포유 NC백화점강서점' → 쇼핑몰) */
   const PLACE_NAME_RULES = [
-    [/아파트|아이파크|단지|빌라|오피스텔|맨션|주공|래미안|자이|힐스테이트|푸르지오|더샵/, 'home'],
+    [/아파트|아이파크|단지|빌라|오피스텔|맨션|주공|래미안|자이|힐스테이트|푸르지오|더샵|엘스|리센츠|트리지움|캐슬|위브|포레|베르|편한세상|SK뷰|데시앙/, 'home'],
     [/백화점|쇼핑몰|아울렛|플라자|프라자|몰$/, 'mall'],
     [/스타벅스|투썸|이디야|메가커피|커피빈|폴바셋|카페|커피/, 'cafe'],
     [/마트|편의점|GS25|CU|세븐일레븐|이마트|홈플러스|노브랜드/, 'store'],
@@ -683,20 +986,16 @@
   }
 
   async function fetchNearby(lat, lng) {
-    const q = '[out:json][timeout:8];('
+    const q = '[out:json][timeout:12];('
       + ['amenity', 'shop', 'tourism', 'office']
         .map((k) => 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[' + k + '];').join('')
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[leisure~"^(park|garden|playground|nature_reserve)$"];'
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[building~"^(apartments|residential|house|dormitory|commercial|retail)$"];'
       + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[railway~"^(station|subway_entrance|halt)$"];'
-      + ');out center tags 80;';
-    const res = await fetchT(OVERPASS_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: 'data=' + encodeURIComponent(q),
-    }, 4000);
-    if (!res || !res.ok) return null;
-    const data = await res.json();
+      + 'nwr(around:' + PLACE_RADIUS_M + ',' + lat + ',' + lng + ')[landuse=residential][name];'   // v26: 아파트 단지(주거 지역) 이름
+      + ');out center tags 120;';
+    const data = await overpassAsk(q);
+    if (!data) return null;
     return (data.elements || []).map((e) => {
       const tags = e.tags || {};
       const c = e.center || e;
@@ -707,6 +1006,27 @@
         dist: haversine({ lat, lng }, { lat: c.lat, lng: c.lon }),
       };
     }).filter(Boolean);
+  }
+
+  /* v26: Overpass 요청 — 주 서버가 과부하(502)면 미러로 넘어가고, 성공한 주소를 기억한다 */
+  async function overpassAsk(q) {
+    const n = OVERPASS_URLS.length;
+    for (let i = 0; i < n; i++) {
+      const idx = (state.ovpAt + i) % n;
+      let res = null;
+      try {
+        res = await fetchT(OVERPASS_URLS[idx], {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: 'data=' + encodeURIComponent(q),
+        }, i === 0 ? 6000 : 9000);
+      } catch (e) { res = null; }
+      if (res && res.ok) {
+        state.ovpAt = idx;
+        try { return await res.json(); } catch (e) { return null; }
+      }
+    }
+    return null;
   }
 
   async function fetchReverse(lat, lng) {
@@ -751,15 +1071,31 @@
     return cat;
   }
 
+  /* v26. 아파트/주거 단지 이름인지 — 단지 안 작은 상가(부동산·공부방·편의점)보다 단지명을 먼저 보여준다.
+     · building=apartments 이거나, 주거 지역(landuse=residential) 이름이 단지명처럼 생겼을 때 */
+  const APT_NAME_RE = /아파트|단지|마을|빌라|타운|캐슬|자이|래미안|힐스테이트|푸르지오|더샵|아이파크|편한세상|주공|엘스|리센츠|트리지움|SK뷰|데시앙|위브|포레|베르|맨션|오피스텔|주택/;
+
+  function isApartmentPlace(p) {
+    const t = (p && p.tags) || {};
+    const name = String((p && p.name) || '').trim();
+    if (!name) return false;
+    if (t.building === 'apartments') return true;
+    if (t.landuse === 'residential') return APT_NAME_RE.test(name);
+    return catOfOsm(t) === 'home' && APT_NAME_RE.test(name);
+  }
+
   function combinePlace(pois, rev) {
     const addr = addrOf(rev);
     const list = (pois || []).slice().sort((a, b) => a.dist - b.dist);
-    const named = list.filter((p) => p.name && p.dist <= PLACE_RADIUS_M);
+    const named = list.filter((p) => p.name);
     const biz = named.filter((p) => { const c = catOfOsm(p.tags); return !!c && c !== 'home'; });
+    const apartments = named.filter(isApartmentPlace);
 
-    let pick = biz.filter((p) => p.dist <= 45)[0] || null;                          // 아주 가까운 매장·카페
+    // v26: 반경 안에 아파트 단지 이름이 있으면 단지 내 작은 상가보다 단지명을 우선한다.
+    let pick = apartments[0] || null;
+    if (!pick) pick = biz.filter((p) => p.dist <= 45)[0] || null;                                 // 아주 가까운 매장·카페
     if (!pick) pick = named.filter((p) => catOfOsm(p.tags) === 'home' && p.dist <= 70)[0] || null;  // 주거 건물
-    if (!pick) pick = biz[0] || null;                                               // 반경 안의 가장 가까운 곳
+    if (!pick) pick = biz[0] || null;                                                              // 반경 안의 가장 가까운 곳
 
     const revJunk = !!(rev && PLACE_SKIP_TYPE.test(String(rev.type || '')));
     const revCat = rev ? catOfOsm({ [rev.category || '']: rev.type || '' }) : null;
@@ -783,12 +1119,14 @@
     return { ok: false, name: '', cat: 'etc', addr, at: Date.now() };
   }
 
-  /* Nominatim 으로 먼저 찾고(빠름), 이름을 못 찾았을 때만 Overpass 로 주변 POI 를 뒤진다. */
+  /* Nominatim 으로 먼저 찾고(빠름), 이름이 상가면 그 안의 아파트 단지명이 더 맞을 수 있어
+     Overpass 로 주변을 한 번 더 본다. 단지명이 이미 나왔거나 이름을 못 찾았을 때는 그대로 쓴다. */
   async function fetchPlace(lat, lng) {
     let rev = null;
     try { rev = await fetchReverse(lat, lng); } catch (e) { rev = null; }
     const quick = combinePlace(null, rev);
-    if (quick && quick.ok) return quick;
+    const needNearby = !quick || !quick.ok || quick.cat !== 'home';
+    if (!needNearby) return quick;
 
     let pois = null;
     try { pois = await fetchNearby(lat, lng); } catch (e) { pois = null; }
@@ -1275,6 +1613,7 @@
         console.warn('[우리끼리] feed', e);
       } finally {
         state.feedReq = null;
+        state.lastFeedAt = Date.now();
         if (state.feedQueued) {
           state.feedQueued = false;
           setTimeout(() => refreshFeed(), 400);
@@ -1904,6 +2243,154 @@
   }
 
   /* ───────────────────────── 9. 지도 ───────────────────────── */
+  function makeTileLayer(key) {
+    const src = mapTileSource(key);
+    return L.tileLayer(src.url, {
+      maxZoom: 19,
+      maxNativeZoom: src.maxNativeZoom || 19,
+      subdomains: src.subdomains || 'abc',
+      attribution: src.attribution,
+    });
+  }
+
+  /* 이 브라우저가 벡터 지도(MapLibre GL)를 그릴 수 있는지 — WebGL2/1 캔버스를 직접 확인 */
+  function vectorMapSupported() {
+    if (typeof L === 'undefined' || typeof L.maplibreGL !== 'function') return false;
+    if (typeof maplibregl === 'undefined' || !maplibregl.Map) return false;
+    try {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      if (!gl) return false;
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function removeBaseLayers() {
+    if (!state.map) return;
+    clearTimeout(state.styleTimer);
+    state.styleTimer = null;
+    if (state.glLayer) {
+      try { state.map.removeLayer(state.glLayer); } catch (e) {}
+      state.glLayer = null;
+    }
+    if (state.tile) {
+      try { state.map.removeLayer(state.tile); } catch (e) {}
+      state.tile = null;
+    }
+    if (state.vecAttr && state.map.attributionControl) {
+      state.map.attributionControl.removeAttribution(state.vecAttr);
+      state.vecAttr = '';
+    }
+    const pane = state.map.getPane('tilePane');
+    if (pane) pane.style.filter = 'none';   // 벡터 캔버스에 CSS 필터를 걸면 흐려집니다
+  }
+
+  /* 벡터 지도가 안 뜨면(WebGL 꺼짐·스타일/타일 실패) 조용히 OSM 래스터로 바꿉니다. */
+  function useRasterFallback(key) {
+    if (!state.map) return;
+    if (state.glLayer) {
+      try { state.map.removeLayer(state.glLayer); } catch (e) {}
+      state.glLayer = null;
+    }
+    if (state.vecAttr && state.map.attributionControl) {
+      state.map.attributionControl.removeAttribution(state.vecAttr);
+      state.vecAttr = '';
+    }
+    if (!state.tile) {
+      state.tile = makeTileLayer(key);
+      state.tile.addTo(state.map);
+    }
+    const pane = state.map.getPane('tilePane');
+    if (pane) pane.style.filter = mapTileSource(key).filter || 'none';
+    if (el.mapStyleNote) {
+      el.mapStyleNote.textContent = '벡터 지도를 못 불러와 OSM으로 대신 보여줘요';
+      el.mapStyleNote.hidden = false;
+    }
+  }
+
+  /* 지도 스타일 적용: 벡터 스타일 교체 + 다크일 때 핀/라벨·저작권 표시 시인성 보정 */
+  function applyMapStyle(key, opts = {}) {
+    const next = mapStyleKey(key);
+    const s = MAP_STYLES[next];
+    state.mapStyle = next;
+
+    if (state.map) {
+      removeBaseLayers();
+      let vector = false;
+      if (vectorMapSupported()) {
+        try {
+          const layer = L.maplibreGL({
+            style: vectorStyleUrl(s.vector),
+            pane: 'tilePane',
+            padding: 0.1,
+            interactive: false,      // 지도 조작은 Leaflet 이 합니다(핀·동선·팝업 그대로)
+            attributionControl: false,
+          }).addTo(state.map);
+          const glMap = layer.getMaplibreMap();
+          state.glLayer = layer;
+          state.vecAttr = MAP_ATTR_VECTOR;
+          if (state.map.attributionControl) state.map.attributionControl.addAttribution(MAP_ATTR_VECTOR);
+          vector = true;
+          if (el.mapStyleNote) el.mapStyleNote.hidden = true;
+
+          glMap.once('load', () => {
+            if (state.mapStyle !== next) return;
+            clearTimeout(state.styleTimer);
+            state.styleTimer = null;
+            if (el.mapStyleNote) el.mapStyleNote.hidden = true;
+            addSubwayOnLoad(glMap, next);   // v26: 지하철 호선 선로를 스타일 위에 얹는다
+          });
+          glMap.on('error', () => {
+            if (state.mapStyle !== next || !state.glLayer) return;
+            let ok = true;
+            try { ok = glMap.isStyleLoaded(); } catch (e) { ok = false; }
+            if (!ok) useRasterFallback(next);
+          });
+          // 스타일이 8초 안에 안 뜨면(회사/학교 와이파이 차단 등) 래스터로 대체
+          state.styleTimer = setTimeout(() => {
+            if (state.mapStyle !== next || !state.glLayer) return;
+            let ok = false;
+            try { ok = glMap.isStyleLoaded(); } catch (e) { ok = false; }
+            if (!ok) useRasterFallback(next);
+          }, 8000);
+        } catch (e) {
+          vector = false;
+        }
+      }
+      if (!vector) useRasterFallback(next);
+    }
+
+    const dark = !!s.dark;
+    if (el.app) el.app.classList.toggle('map-dark', dark);
+    if (state.routeCasing) state.routeCasing.setStyle({ color: dark ? '#0b1220' : '#ffffff' });
+
+    if (el.btnMapStyle) {
+      el.btnMapStyle.setAttribute('aria-label', '지도 스타일: ' + s.name + ' — 바꾸기');
+      el.btnMapStyle.setAttribute('title', '지도 스타일: ' + s.name);
+    }
+    if (el.mapStyleDot) el.mapStyleDot.setAttribute('data-style', next);
+    if (el.mapStyleMenu) {
+      el.mapStyleMenu.querySelectorAll('[data-map-style]').forEach((btn) => {
+        const on = btn.getAttribute('data-map-style') === next;
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    }
+    if (opts.save !== false) LS.set(MAP_STYLE_KEY, next);
+  }
+
+  function setMapStyleMenu(open) {
+    if (!el.mapStyleMenu) return;
+    const show = !!open;
+    el.mapStyleMenu.hidden = !show;
+    if (el.btnMapStyle) {
+      el.btnMapStyle.setAttribute('aria-expanded', show ? 'true' : 'false');
+      el.btnMapStyle.classList.toggle('is-open', show);
+    }
+  }
+
   function initMap() {
     if (state.map || typeof L === 'undefined') return;
     const map = L.map('map', {
@@ -1913,11 +2400,6 @@
       minZoom: 3,
       worldCopyJump: false,
     }).setView([BASE.lat, BASE.lng], 14);
-
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자',
-    }).addTo(map);
 
     L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(map);
 
@@ -1929,12 +2411,19 @@
 
     state.routeGroup = L.layerGroup().addTo(map);
     state.map = map;
+    applyMapStyle(state.mapStyle, { save: false });
+    // 시트 접기/펼치기 등으로 지도 크기가 바뀌면 벡터 캔버스도 같이 맞춥니다.
+    map.on('resize', () => {
+      const gl = state.glLayer && state.glLayer.getMaplibreMap();
+      if (!gl) return;
+      try { gl.resize(); } catch (e) {}
+    });
     setTimeout(() => map.invalidateSize(), 60);
   }
 
   function pinSignature(m) {
-    const act = activityText(m);
     const auto = autoStatusOf(m);
+    const since = staySinceOf(m);
     return [
       m.user_id, m.nickname, m.emoji, m.status_text, m.color,
       avatarUrlOf(m) ? 'p' : '',
@@ -1942,11 +2431,14 @@
       isStale(m) ? 's' : '',
       state.selected === m.user_id ? 'sel' : '',
       state.me && m.user_id === state.me.user_id ? 'me' : '',
-      act ? act.kind + act.text : '',
+      since ? stayChip(since) : '',
       batteryText(m),
     ].join('|');
   }
 
+  /* 핀 모양 — 이름·상태·배터리처럼 잘 안 바뀌는 것만 담당합니다.
+     속도 배지·aura·꼬리는 paintPinLive() 가 아이콘을 다시 만들지 않고 제자리에서 바꿉니다.
+     (3초마다 아이콘을 다시 만들면 CSS 애니메이션이 끊겨 깜박입니다) */
   function buildPinIcon(m) {
     const isMe = !!state.me && m.user_id === state.me.user_id;
     const stale = isStale(m) && !isMe;
@@ -1958,19 +2450,22 @@
 
     const auto = autoStatusOf(m);
     const label = m.status_text || (auto ? auto.label : '');
-    const act = activityText(m);
+    const since = staySinceOf(m);
     const batt = batteryText(m);
 
-    const meta = (act || batt)
+    const meta = (since || batt)
       ? '<span class="pin-meta">'
-        + (act ? '<span class="pin-chip pin-chip--' + act.kind + '">' + esc(act.text) + '</span>' : '')
+        + (since ? '<span class="pin-chip pin-chip--stay">⏱ ' + esc(stayChip(since)) + '</span>' : '')
         + (batt ? '<span class="pin-chip">' + esc(batt) + '</span>' : '')
         + '</span>'
       : '';
 
     const html = '<div class="' + cls + '" style="--pin:' + esc(m.color || colorFor(m.user_id)) + '">'
-      + '<div class="' + avatarClass('pin-dot', m) + onlineCls(m) + '" style="' + avatarStyleOf(m) + '">' + esc(initialOf(m.nickname))
-      + '<span class="pin-emoji">' + esc(m.emoji || '🙂') + '</span>' + onlineBadge(m) + '</div>'
+      + '<span class="pin-aura" aria-hidden="true"></span>'
+      + '<span class="pin-trail" aria-hidden="true"></span>'
+      + '<span class="pin-speed" data-tier="" hidden><i>🚶</i><b>0</b><em>km/h</em></span>'
+      + '<div class="pin-bob"><div class="' + avatarClass('pin-dot', m) + onlineCls(m) + '" style="' + avatarStyleOf(m) + '">' + esc(initialOf(m.nickname))
+      + '<span class="pin-emoji">' + esc(m.emoji || '🙂') + '</span>' + onlineBadge(m) + '</div></div>'
       + '<div class="pin-tag"><span class="pin-name">' + esc(m.nickname)
       + (isMe ? '<em class="pin-me">나</em>' : '') + '</span>'
       + (label ? '<span class="pin-status">' + esc(label) + '</span>' : '')
@@ -1978,6 +2473,95 @@
       + '</div></div>';
 
     return L.divIcon({ className: 'pin-host', html, iconSize: [76, 76], iconAnchor: [38, 38] });
+  }
+
+  /* ── 핀 위에 바로 그리는 '살아 있는' 부분: 속도 배지 · aura · 꼬리 · 기울기 ── */
+  function paintPinLive(marker, m) {
+    let host = null;
+    try { host = marker && marker.getElement ? marker.getElement() : null; } catch (e) { host = null; }
+    if (!host) return;
+    const pin = host.querySelector('.pin');
+    if (!pin) return;
+
+    const kmh = speedOf(m);
+    const tier = moveKind(kmh);
+    const k = speedRatio(kmh);
+    const live = state.pinLive.get(m.user_id);
+    const rot = (live && live.head != null && isFinite(live.head)) ? live.head : 0;
+    const rotStr = Math.round(rot) + 'deg';
+
+    const tierKey = tier ? tier.key : '';
+    if (pin.getAttribute('data-tier') !== tierKey) pin.setAttribute('data-tier', tierKey);
+    if (pin.classList.contains('is-moving') !== !!tier) pin.classList.toggle('is-moving', !!tier);
+    pin.style.setProperty('--k', k.toFixed(2));
+    pin.style.setProperty('--rot', rotStr);
+
+    const tilt = tier ? Math.max(-10, Math.min(10, Math.round((rot > 180 ? rot - 360 : rot) / 14))) : 0;
+    pin.style.setProperty('--tilt', tilt + 'deg');
+
+    const badge = pin.querySelector('.pin-speed');
+    if (badge) {
+      if (!tier) {
+        if (!badge.hidden) badge.hidden = true;
+      } else {
+        if (badge.hidden) badge.hidden = false;
+        const num = String(Math.max(1, Math.round(kmh)));
+        const b = badge.querySelector('b');
+        if (b && b.textContent !== num) b.textContent = num;
+        const ico = badge.querySelector('i');
+        if (ico && ico.textContent !== tier.ico) ico.textContent = tier.ico;
+        if (badge.getAttribute('data-tier') !== tier.key) badge.setAttribute('data-tier', tier.key);
+      }
+    }
+  }
+
+  /* ── 핀 부드러운 이동 (requestAnimationFrame) ──
+     새 좌표가 오면 지금 화면에 있는 위치에서 목표까지 ease-out 으로 잇습니다.
+     중간에 또 새 좌표가 와도 '지금 그려진 위치'에서 출발하므로 튀지 않습니다. */
+  function startPinAnim() {
+    if (state.animId) return;
+    const perfNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+    const step = () => {
+      state.animId = null;
+      const now = perfNow();
+      let alive = false;
+      for (const [id, tw] of Array.from(state.pinTween.entries())) {
+        const mk = state.markers.get(id);
+        if (!mk) { state.pinTween.delete(id); continue; }
+        const p = tw.dur <= 0 ? 1 : Math.min(1, (now - tw.t0) / tw.dur);
+        const e = 1 - Math.pow(1 - p, 3);
+        mk.setLatLng([
+          tw.from.lat + (tw.to.lat - tw.from.lat) * e,
+          tw.from.lng + (tw.to.lng - tw.from.lng) * e,
+        ]);
+        if (p >= 1) state.pinTween.delete(id); else alive = true;
+      }
+      if (alive) state.animId = requestAnimationFrame(step);
+    };
+    state.animId = requestAnimationFrame(step);
+  }
+
+  function movePinTo(marker, m) {
+    const id = m.user_id;
+    const lat = Number(m.lat);
+    const lng = Number(m.lng);
+    const cur = state.pinTween.get(id);
+    if (cur && Math.abs(cur.to.lat - lat) < 1e-9 && Math.abs(cur.to.lng - lng) < 1e-9) return;
+
+    let from = null;
+    try { const ll = marker.getLatLng(); from = { lat: ll.lat, lng: ll.lng }; } catch (e) { from = null; }
+    if (!from) { marker.setLatLng([lat, lng]); return; }
+
+    const d = haversine(from, { lat, lng });
+    if (!isFinite(d) || d < 0.7) {
+      state.pinTween.delete(id);
+      marker.setLatLng([lat, lng]);
+      return;
+    }
+    const dur = Math.max(TWEEN_MIN_MS, Math.min(TWEEN_MAX_MS, 380 + d * 14));
+    const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    state.pinTween.set(id, { from, to: { lat, lng }, t0: t0, dur });
+    startPinAnim();
   }
 
   function renderPins() {
@@ -1989,13 +2573,16 @@
         marker.remove();
         state.markers.delete(id);
         state.markerSig.delete(id);
+        state.pinTween.delete(id);
       }
       return;
     }
 
+    const now = Date.now();
     for (const m of visiblePeople()) {
       if (!isFinite(m.lat) || !isFinite(m.lng) || m.lat == null) continue;
       seen.add(m.user_id);
+      trackLive(m, now);
 
       const sig = pinSignature(m);
       const existing = state.markers.get(m.user_id);
@@ -2010,12 +2597,15 @@
         marker.on('click', () => { openMember(m.user_id); });
         state.markers.set(m.user_id, marker);
         state.markerSig.set(m.user_id, sig);
+        state.pinTween.delete(m.user_id);
+        paintPinLive(marker, m);
       } else {
-        existing.setLatLng([m.lat, m.lng]);
+        movePinTo(existing, m);
         if (state.markerSig.get(m.user_id) !== sig) {
           existing.setIcon(buildPinIcon(m));
           state.markerSig.set(m.user_id, sig);
         }
+        paintPinLive(existing, m);
       }
     }
 
@@ -2024,6 +2614,8 @@
         marker.remove();
         state.markers.delete(id);
         state.markerSig.delete(id);
+        state.pinTween.delete(id);
+        state.pinLive.delete(id);
       }
     }
   }
@@ -2511,8 +3103,9 @@
     const coords = pts.map((p) => [p.lat, p.lng]);
 
     if (coords.length > 1) {
-      L.polyline(coords, {
-        color: '#ffffff', weight: 9, opacity: 0.9, lineJoin: 'round', lineCap: 'round', interactive: false,
+      state.routeCasing = L.polyline(coords, {
+        color: MAP_STYLES[state.mapStyle].dark ? '#0b1220' : '#ffffff',
+        weight: 9, opacity: 0.9, lineJoin: 'round', lineCap: 'round', interactive: false,
       }).addTo(state.routeGroup);
       L.polyline(coords, {
         color, weight: 5, opacity: 0.96, lineJoin: 'round', lineCap: 'round', interactive: false,
@@ -2773,7 +3366,7 @@
       const pts = historyFor(m.user_id).filter((p) => p.t > Date.now() - LIVE_TRAIL_MS);
       if (pts.length < 2) continue;
 
-      const moving = m.speed_kmh != null && isFinite(m.speed_kmh) && m.speed_kmh >= MOVE_KMH;
+      const moving = speedOf(m) >= MOVE_KMH;
       const hadTrail = state.liveRoutes.has(m.user_id);
       const lastT = pts[pts.length - 1].t;
       const recent = lastT && Date.now() - lastT < 3 * 60 * 1000;
@@ -2811,10 +3404,10 @@
   }
 
   function speedLong(m) {
-    if (m.speed_kmh == null || !isFinite(m.speed_kmh)) return '측정 중';
-    const k = moveKind(m.speed_kmh);
-    if (!k) return '정지 중';
-    return k.ico + ' ' + Math.max(1, Math.round(m.speed_kmh)) + 'km/h · ' + k.label;
+    const kmh = speedOf(m);
+    const k = moveKind(kmh);
+    if (!k || !(kmh > 0)) return '정지 중';
+    return k.ico + ' ' + Math.max(1, Math.round(kmh)) + 'km/h · ' + k.label;
   }
 
   function stayLong(m) {
@@ -3765,7 +4358,11 @@
       toast('내 위치를 찾았어요', 1600);
     }
 
-    if (now - state.lastPublish > REFRESH_MS * 0.8 && added) publishMe(false); else saveMe();
+    /* v24: 이동 중이면 3초, 멈춰 있으면 20초 간격으로 보낸다.
+       (화면에 그리는 것과 서버로 보내는 것을 분리 → 친구 지도에서도 빨리 움직임) */
+    const movedFromPub = state.lastPubPos ? haversine(state.lastPubPos, { lat, lng }) : 999;
+    const gap = movedFromPub >= PUBLISH_MIN_MOVE_M ? PUBLISH_MOVING_MS : PUBLISH_IDLE_MS;
+    if (now - state.lastPublish >= gap) publishMe(false); else saveMe();
   }
 
   function onGeoError(err, silent) {
@@ -3857,7 +4454,7 @@
         },
         coarse
           ? { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 }
-          : { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+          : { enableHighAccuracy: true, timeout: 12000, maximumAge: 2000 }
       );
     } catch (e) { state.watchId = null; }
   }
@@ -3875,6 +4472,7 @@
     applyBattery();
     state.me.updated_at = new Date().toISOString();
     state.lastPublish = Date.now();
+    state.lastPubPos = { lat: state.me.lat, lng: state.me.lng };
     saveMe();
     renderAll();
 
@@ -3956,13 +4554,201 @@
     );
   }
 
+  /* ── 안드로이드 앱(APK) 브리지 ──
+     앱 안(WebView)에서 열렸을 때만 백그라운드 위치공유 서비스를 켜고 끕니다.
+     일반 브라우저에는 window.AndroidBridge 가 없으니 아무 일도 일어나지 않습니다. */
+  function syncNativeSharing() {
+    const B = window.AndroidBridge;
+    if (!B || typeof B.startSharing !== 'function') return;
+    try {
+      if (state.me && state.joined && state.auto) {
+        B.startSharing(
+          String(state.me.user_id || ''),
+          String(mySecret() || ''),
+          String(state.me.nickname || ''),
+          String(SUPABASE_URL || ''),
+          String(SUPABASE_KEY || ''),
+          String(Math.round(PUBLISH_MOVING_MS / 1000))
+        );
+      } else if (typeof B.stopSharing === 'function') {
+        B.stopSharing();
+      }
+    } catch (e) { }
+  }
+  window.__urikkiriSync = syncNativeSharing;
+  /* 실시간 이동 상태 확인용(콘솔 없이도 볼 수 있게) — 예: __urikkiriLive() */
+  window.__urikkiriLive = () => ({
+    version: APP_VERSION,
+    signals: state.rtSignals,
+    feedGap: nextFeedDelay(),
+    moving: Array.from(state.pinLive.entries())
+      .map(([id, v]) => ({ id, kmh: Math.round(v.kmh * 10) / 10, head: v.head == null ? null : Math.round(v.head) })),
+    tween: state.pinTween.size,
+  });
+
+  /* ── 안드로이드 앱(APK) 버전 체크 ──
+     설치된 앱의 버전(AndroidBridge.appVersion)과 최신 APK 버전을 비교해서
+     구버전이면 화면에 업데이트 배너를 띄웁니다. 일반 브라우저에서는 브리지가
+     없으므로 아무 일도 일어나지 않습니다. */
+  function apkBridge() {
+    const B = window.AndroidBridge;
+    return (B && typeof B.appVersion === 'function') ? B : null;
+  }
+
+  /* "v23-android-1.0" → [23, 1, 0] 처럼 숫자만 뽑아 비교합니다. */
+  function apkVerParts(v) {
+    const hit = String(v || '').match(/\d+(?:\.\d+)*/g);
+    if (!hit) return null;
+    const nums = [];
+    hit.forEach((chunk) => chunk.split('.').forEach((n) => nums.push(parseInt(n, 10) || 0)));
+    return nums;
+  }
+
+  function apkVerCompare(a, b) {
+    const A = apkVerParts(a);
+    const B = apkVerParts(b);
+    if (!A || !B) return null;
+    const len = Math.max(A.length, B.length);
+    for (let i = 0; i < len; i += 1) {
+      const x = A[i] == null ? 0 : A[i];
+      const y = B[i] == null ? 0 : B[i];
+      if (x !== y) return x < y ? -1 : 1;
+    }
+    return 0;
+  }
+
+  function readInstalledApk() {
+    const B = apkBridge();
+    if (!B) return '';
+    try { return String(B.appVersion() || '').trim(); } catch (e) { return ''; }
+  }
+
+  async function loadLatestApk() {
+    try {
+      const res = await fetch(APK_VERSION_JSON + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!res || !res.ok) return;
+      const j = await res.json();
+      if (!j) return;
+      if (typeof j.latest === 'string' && apkVerParts(j.latest)) APK_LATEST.version = j.latest.trim();
+      if (typeof j.url === 'string' && /^https?:\/\//i.test(j.url)) APK_LATEST.url = j.url;
+      if (typeof j.urlApp === 'string' && /^https?:\/\//i.test(j.urlApp)) APK_LATEST.urlApp = j.urlApp;
+    } catch (e) { /* 오프라인·파일 없음 → 상수 그대로 사용 */ }
+  }
+
+  function apkInfo() {
+    const installed = readInstalledApk();
+    const latest = APK_LATEST.version;
+    const cmp = installed ? apkVerCompare(installed, latest) : null;
+    return {
+      inApp: !!installed,
+      installed,
+      latest,
+      cmp,
+      outdated: cmp != null && cmp < 0,
+    };
+  }
+
+  /* "v23-android-1.0" → "v23" 처럼 짧게 */
+  function apkShort(v) {
+    const s = String(v || '').replace(/-android.*$/i, '');
+    return s || '—';
+  }
+
+  function paintApkStatus(info) {
+    const i = info || apkInfo();
+    if (el.appVerApk) el.appVerApk.hidden = !i.inApp;
+    if (el.apkVerNow) el.apkVerNow.textContent = i.inApp ? apkShort(i.installed) : '—';
+    if (el.apkVerState) {
+      el.apkVerState.textContent = !i.inApp ? ''
+        : i.outdated ? '새 버전 ' + apkShort(i.latest) + ' 있어요' : '최신 버전이에요';
+      el.apkVerState.classList.toggle('is-old', !!i.outdated);
+    }
+    if (el.apkVerUpdate) el.apkVerUpdate.hidden = !i.outdated;
+    if (el.apkJoinNote) {
+      el.apkJoinNote.hidden = !i.inApp;
+      el.apkJoinNote.textContent = !i.inApp ? '' : i.outdated ? ' · 앱 업데이트 있어요' : ' · 앱 최신';
+    }
+  }
+
+  function showApkBanner(info) {
+    const i = info || apkInfo();
+    if (!el.apkUp || !i.outdated || state.apkDismissed) return;
+    if (el.apkUpText) el.apkUpText.textContent = apkShort(i.installed) + ' → ' + apkShort(i.latest) + ' · 여기를 눌러 새 앱 받기';
+    if (el.apkUp.hidden) {
+      el.apkUp.hidden = false;
+      el.apkUp.classList.remove('is-in');
+      void el.apkUp.offsetWidth;
+      el.apkUp.classList.add('is-in');
+    }
+  }
+
+  function hideApkBanner() {
+    if (!el.apkUp) return;
+    el.apkUp.classList.remove('is-in');
+    el.apkUp.hidden = true;
+  }
+
+  async function checkApkVersion(opts) {
+    const o = opts || {};
+    if (o.load !== false) await loadLatestApk();
+    const info = apkInfo();
+    paintApkStatus(info);
+    if (info.outdated && !state.apkDismissed) showApkBanner(info);
+    else hideApkBanner();
+    if (info.outdated && o.notify) {
+      toast('새 앱 버전이 있어요 · ' + apkShort(info.installed) + ' → ' + apkShort(info.latest), 4200);
+    }
+    return info;
+  }
+
+  /* 앱(WebView) 안에서는 APK 다운로드가 막혀 있어서, 기본 브라우저로 넘어가는
+     GitHub 주소를 씁니다(앱은 newsyntaxerror.github.io 가 아니면 밖으로 넘겨요). */
+  function apkDownloadUrl() {
+    return apkBridge() ? (APK_LATEST.urlApp || APK_LATEST.url) : APK_LATEST.url;
+  }
+
+  function openApkDownload() {
+    const url = apkDownloadUrl();
+    let opened = null;
+    try { opened = window.open(url, '_blank'); } catch (e) { opened = null; }
+    if (!opened) {
+      try { location.href = url; } catch (e) { /* 그대로 둠 */ }
+    }
+    toast('새 앱을 받아 설치하면 ' + apkShort(APK_LATEST.version) + '이(가) 돼요', 3400);
+  }
+
+  async function copyApkLink() {
+    const ok = await copyText(apkDownloadUrl());
+    toast(ok ? '다운로드 주소를 복사했어요 — 브라우저 주소창에 붙여넣어 주세요' : '주소를 복사하지 못했어요', 3600);
+  }
+
+  function initApkVersion() {
+    paintApkStatus();
+    checkApkVersion({ notify: false });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || !apkBridge()) return;
+      state.apkDismissed = false;   // 앱을 다시 열면 안내를 다시 볼 수 있게
+      checkApkVersion();
+    });
+  }
+
+  /* 콘솔 확인용 — 예: __urikkiriApk() / __urikkiriApkCheck() */
+  window.__urikkiriApk = () => ({
+    installed: readInstalledApk(),
+    latest: APK_LATEST.version,
+    outdated: apkInfo().outdated,
+    url: apkDownloadUrl(),
+  });
+  window.__urikkiriApkCheck = () => checkApkVersion();
+
   async function setAuto(on) {
     state.auto = !!on;
     saveMe();
     updateChrome();
+    syncNativeSharing();
     if (state.auto) {
       startWatch();
-      toast('자동 갱신 ON · ' + Math.round(REFRESH_MS / 1000) + '초마다 위치를 보내요', 2200);
+      toast('자동 갱신 ON · 이동 중에는 ' + Math.round(PUBLISH_MOVING_MS / 1000) + '초마다 위치를 보내요', 2200);
       askLocation({ silent: true });
     } else {
       stopWatch();
@@ -4085,6 +4871,8 @@
     for (const id of state.friends.keys()) {
       rt.send(pairTopic(id), event, payload || {});
     }
+    /* 그룹 주소로는 신호를 보내지 않습니다 — 그룹에서 위치를 숨긴 사람의 움직임까지
+       새어 나갈 수 있어서요. 그룹 멤버는 4초 갱신(scheduleFeed)으로 따라잡습니다. */
   }
 
   const rt = (() => {
@@ -4124,8 +4912,10 @@
     }
 
     function handleBroadcast(topic, event, payload) {
+      state.rtSignals += 1;
       if (event === 'loc') {
-        scheduleFeedRefresh(900);
+        /* "누가 움직였다" 신호만 오므로 바로 위치를 다시 받아온다(0.15초 대기만) */
+        scheduleFeedRefresh(150);
       } else if (event === 'msg') {
         const friendId = topic.replace(/^pair-/, '').split('__').find((id) => id !== state.me.user_id);
         if (!friendId) return;
@@ -4240,7 +5030,12 @@
   function syncRealtime() {
     if (!state.me) return;
     const topics = ['friend-' + state.me.user_id];
-    for (const id of state.friends.keys()) topics.push(pairTopic(id));
+    for (const id of state.friends.keys()) {
+      topics.push(pairTopic(id));
+      /* v24: 안드로이드 앱(포그라운드 서비스)이 REST broadcast 로 보내는 신호 주소.
+         웹은 이 주소를 듣기만 하므로 서버 구조를 바꿀 필요가 없습니다. */
+      topics.push('sig-' + id);
+    }
     for (const id of state.groups.keys()) topics.push('grp-' + id);
     rt.setTopics(topics);
   }
@@ -4249,20 +5044,59 @@
   function startTimers() {
     stopTimers();
     state.tickTimer = setInterval(tick, REFRESH_MS);
+    scheduleFeed(0);
   }
 
   function stopTimers() {
     if (state.tickTimer) clearInterval(state.tickTimer);
     state.tickTimer = null;
+    if (state.feedTimer) clearTimeout(state.feedTimer);
+    state.feedTimer = null;
   }
 
-  async function tick() {
-    if (!state.joined) return;
-    if (state.auto) {
-      if (state.watchId == null) askLocation({ silent: true });
-      else if (Date.now() - state.lastPublish > REFRESH_MS * 0.9) publishMe(false);
+  /* 친구 위치 갱신 루프 — 누군가 이동 중이면 4초, 아니면 10초, 화면이 꺼져 있으면 20초.
+     (v23까지는 무조건 10초 간격이라 친구 핀이 10초씩 건너뛰었습니다) */
+  function anyFriendMoving() {
+    for (const p of state.friends.values()) {
+      if (p.hidden) continue;
+      if (speedOf(p) >= MOVE_KMH) return true;
     }
-    await refreshFeed();
+    for (const p of state.groupPeople.values()) {
+      if (p.hidden) continue;
+      if (speedOf(p) >= MOVE_KMH) return true;
+    }
+    return false;
+  }
+
+  function nextFeedDelay() {
+    if (typeof document !== 'undefined' && document.hidden) return FEED_HIDDEN_MS;
+    const meMoving = state.me && speedOf(state.me) >= MOVE_KMH;
+    return (meMoving || anyFriendMoving()) ? FEED_FAST_MS : Math.max(REFRESH_MS, FEED_IDLE_MS);
+  }
+
+  function scheduleFeed(ms) {
+    if (state.feedTimer) clearTimeout(state.feedTimer);
+    state.feedTimer = setTimeout(() => {
+      state.feedTimer = null;
+      if (!state.joined) { scheduleFeed(FEED_IDLE_MS); return; }
+      const again = () => scheduleFeed(nextFeedDelay());
+      try { refreshFeed().then(again, again); } catch (e) { again(); }
+    }, typeof ms === 'number' ? ms : nextFeedDelay());
+  }
+
+  function tick() {
+    if (!state.joined) return;
+    syncNativeSharing();
+    if (state.auto) {
+      if (state.watchId == null) {
+        askLocation({ silent: true });
+        startWatch();
+      } else if (Date.now() - state.lastPublish > Math.max(REFRESH_MS, PUBLISH_IDLE_MS) * 1.5) {
+        publishMe(false);
+      }
+    }
+    /* 친구 위치는 scheduleFeed() 가 더 자주 받아옵니다 — 중복 호출만 막습니다 */
+    if (Date.now() - state.lastFeedAt > 6000) refreshFeed();
     pollPokes();
     renderTimes();
     if (state.routeView) refreshRouteView();
@@ -4301,6 +5135,7 @@
     readBattery();
     if (state.auto) startWatch();
     startTimers();
+    syncNativeSharing();
     setTimeout(() => askLocation({ silent: false }), 400);
 
     if (state.addAfterStart) {
@@ -4491,6 +5326,7 @@
     state.joined = false;
     try { LS.set('urikkiri.lastNick', me ? me.nickname : ''); } catch (e) {}
     LS.set('urikkiri.authNext', switchAccount ? 'switch' : 'login');
+    syncNativeSharing();
     location.reload();
   }
 
@@ -4532,7 +5368,33 @@
     el.btnCopy.addEventListener('click', copyMyLink);
     el.btnUpdate.addEventListener('click', manualUpdate);
     el.btnAuto.addEventListener('click', () => setAuto(!state.auto));
+    if (el.apkUpGo) el.apkUpGo.addEventListener('click', openApkDownload);
+    if (el.apkUpCopy) el.apkUpCopy.addEventListener('click', copyApkLink);
+    if (el.apkUpClose) el.apkUpClose.addEventListener('click', () => { state.apkDismissed = true; hideApkBanner(); });
+    if (el.apkVerUpdate) el.apkVerUpdate.addEventListener('click', () => { state.apkDismissed = false; checkApkVersion(); });
     el.fabLocate.addEventListener('click', focusMyLocation);
+    if (el.btnMapStyle) {
+      el.btnMapStyle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setMapStyleMenu(el.mapStyleMenu.hidden);
+      });
+    }
+    if (el.mapStyleMenu) {
+      el.mapStyleMenu.addEventListener('click', (e) => {
+        const opt = e.target.closest('[data-map-style]');
+        if (!opt) return;
+        applyMapStyle(opt.getAttribute('data-map-style'), { save: true });
+        setMapStyleMenu(false);
+      });
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (!el.mapStyleMenu || el.mapStyleMenu.hidden) return;
+      if (el.mapStyle && el.mapStyle.contains(e.target)) return;
+      setMapStyleMenu(false);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && el.mapStyleMenu && !el.mapStyleMenu.hidden) setMapStyleMenu(false);
+    });
     el.btnSheetHide.addEventListener('click', () => setSheetHidden(true));
     el.sheetOpen.addEventListener('click', () => setSheetHidden(false));
 
@@ -4824,6 +5686,7 @@
     bindEvents();
     if (el.appVer) el.appVer.textContent = APP_VERSION;
     if (el.appVerJoin) el.appVerJoin.textContent = APP_VERSION;
+    initApkVersion();
     ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => {
       document.addEventListener(ev, initAudio, { once: true, passive: true });
     });
@@ -4921,6 +5784,7 @@
     closeChat,
     closeMember: closeModal,
     history: (id) => historyFor(id).slice(),
+    loadHistory: () => loadHistoryAll(),
     segments: (id) => buildSegments(historyFor(id)),
     addPoint: (id, p) => addHistoryPoint(id, p),
     place: (lat, lng) => new Promise((resolve) => placeSoon(lat, lng, resolve)),
