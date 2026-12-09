@@ -517,6 +517,9 @@ svg { display: block; }
 }
 .pin-chip--move { color: #0a6f63; background: #e3faf5; }
 .pin-chip--stay { color: #9a5b06; background: #fff4e2; }
+/* v26c: 신선도 칩 — '오프라인' 대신 '🕓 12분 전' / '😴 취침 중' */
+.pin-chip--fresh { color: #64748b; background: #eef2f7; }
+.pin-chip--sleep { color: #6d5b9b; background: #f0edfa; }
 .pin-name {
   display: block;
   font-size: 11px;
@@ -746,7 +749,7 @@ svg { display: block; }
 
 .member-card {
   flex: 0 0 auto;
-  width: 166px;
+  width: 184px;
   scroll-snap-align: start;
   display: flex;
   align-items: center;
@@ -831,13 +834,16 @@ svg { display: block; }
 .mc-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   font-size: 9.5px;
   font-weight: 600;
   color: var(--muted-2);
-  white-space: nowrap;
+  white-space: normal;
 }
+.mc-meta > span { white-space: nowrap; }
 .mc-meta .mc-stale { color: #b45309; }
+.mc-meta .mc-sleep { color: #6d5b9b; }
 
 .members-empty {
   flex: 1;
@@ -1080,6 +1086,8 @@ svg { display: block; }
 .app.map-dark .pin-chip { background: rgba(148, 163, 184, .2); color: #e2e8f0; }
 .app.map-dark .pin-chip--move { background: rgba(20, 199, 169, .24); color: #7ef0dc; }
 .app.map-dark .pin-chip--stay { background: rgba(245, 158, 11, .24); color: #fcd34d; }
+.app.map-dark .pin-chip--fresh { background: rgba(148, 163, 184, .24); color: #cbd5e1; }
+.app.map-dark .pin-chip--sleep { background: rgba(139, 92, 246, .28); color: #d9d2fb; }
 .app.map-dark .pin-me { background: rgba(20, 199, 169, .2); color: #5eead4; }
 .app.map-dark .pin-dot { border-color: rgba(248, 250, 252, .92); }
 .app.map-dark .pin-emoji { background: #e2e8f0; }
@@ -2576,6 +2584,8 @@ svg { display: block; }
 }
 .gc-mem em { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--accent-deep); }
 .gc-mem.is-off { color: #94a3b8; }
+.gc-mem em.is-sleep { color: #6d5b9b; }
+.gc-mem em.is-fresh { color: #94a3b8; }
 .gc-nobody { font-size: 12px; color: var(--muted-2); }
 .gc-acts { margin-top: 11px; display: flex; gap: 7px; }
 .gc-acts .btn { flex: 1; height: 38px; font-size: 12.5px; }

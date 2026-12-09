@@ -20,9 +20,10 @@
 
   const BASE = { lat: 37.5665, lng: 126.9780 };            // 서울시청 — 위치를 못 받을 때 기본 좌표
   const REFRESH_MS = Math.max(5, Number(CFG.REFRESH_SECONDS) || 10) * 1000;
-  const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '오프라인'
+  const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '12분 전 위치'
+  const SLEEP_MS = 30 * 60 * 1000;                          // 30분 넘게 갱신 없으면 '😴 취침 중'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v26a';
+  const APP_VERSION = 'v26c';
 
   /* ── 안드로이드 앱(APK) 버전 ──
      앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
@@ -225,6 +226,9 @@
   const PUBLISH_MOVING_MS = 3000;       // 이동 중 위치 전송 간격
   const PUBLISH_IDLE_MS = 20000;        // 정지 중 하트비트 간격
   const PUBLISH_MIN_MOVE_M = 2.5;       // 이만큼 움직였을 때만 '새 위치'로 보낸다(GPS 잔떨림 방지)
+  /* v26b: 정지·실내에서는 watchPosition 콜백이 오지 않아 발행이 멈춘다.
+     마지막 좌표를 55초마다 다시 보내 updated_at 을 신선하게 유지한다(10분 STALE_MS 회피). */
+  const HEARTBEAT_MS = 55000;           // 새 좌표가 없을 때 다시 보내는 최소 간격
   const FEED_FAST_MS = 4000;            // 누군가 이동 중일 때 친구 위치 갱신 주기
   const FEED_IDLE_MS = 10000;           // 평소 갱신 주기
   const FEED_HIDDEN_MS = 20000;         // 화면이 꺼져 있을 때
@@ -432,6 +436,30 @@
     if (!m) return true;
     if (!m.updated_at) return true;
     return Date.now() - new Date(m.updated_at).getTime() > STALE_MS;
+  }
+
+  /* v26c: 30분 넘게 갱신이 없으면 '취침 중' — 폰 작동 이력이 없다는 사실만 적습니다. */
+  function isAsleep(m) {
+    if (!m || !m.updated_at) return false;
+    return Date.now() - new Date(m.updated_at).getTime() > SLEEP_MS;
+  }
+
+  /* v26c: 갱신 표기는 단정하지 않고 사실만 — '오프라인' 대신 '12분 전 위치'.
+     10분(STALE_MS) 넘으면 '12분 전 위치', 30분(SLEEP_MS) 넘으면 '😴 취침 중 · 32분 전 위치'. */
+  function freshnessText(m, isMe) {
+    const ago = timeAgo(m && m.updated_at);
+    if (!m || !m.updated_at) return ago;
+    if (!isMe && isAsleep(m)) return '😴 취침 중 · ' + ago + ' 위치';
+    if (isStale(m)) return ago + ' 위치';
+    return ago;
+  }
+
+  /* v26c: 지도 핀 메타 칩용 짧은 신선도 표기 (나 제외) */
+  function freshnessChip(m, isMe) {
+    if (isMe || !m || !m.updated_at) return '';
+    if (isAsleep(m)) return '😴 취침 중';
+    if (isStale(m)) return '🕓 ' + timeAgo(m.updated_at);
+    return '';
   }
 
   /* ── 거리 · 시간 표기 ── */
@@ -2019,7 +2047,7 @@
 
     el.btnAuto.classList.toggle('is-on', state.auto);
     el.btnAuto.setAttribute('aria-pressed', String(state.auto));
-    el.updateSub.textContent = state.me.updated_at ? (isStale(state.me) ? '오래됨' : timeAgo(state.me.updated_at)) : '대기 중';
+    el.updateSub.textContent = state.me.updated_at ? (isStale(state.me) ? timeAgo(state.me.updated_at) + ' 위치' : timeAgo(state.me.updated_at)) : '대기 중';
 
     renderIdBanner();
     updateSheetHeight();
@@ -2110,6 +2138,7 @@
 
   function memberCardHTML(p, isMe) {
     const stale = isStale(p);
+    const asleep = !isMe && isAsleep(p);
     const auto = autoStatusOf(p);
     const status = p.status_text || (auto ? auto.label : (isMe ? '상태를 남겨보세요' : '상태 없음'));
     const batt = batteryText(p);
@@ -2129,8 +2158,8 @@
       + '<span class="mc-status">' + esc(status) + '</span>'
       + (act ? '<span class="mc-activity mc-activity--' + act.kind + '">' + esc(act.text) + '</span>' : '')
       + '<span class="mc-meta">'
-      + '<span class="' + (stale ? 'mc-stale' : '') + '">'
-      + (p.hidden ? '위치 숨김 중' : (isMe ? (p.lat ? '위치 공유 중' : '위치 대기') : (p.lat ? (stale ? '오프라인 · ' + timeAgo(p.updated_at) : timeAgo(p.updated_at)) : '위치 없음')))
+      + '<span class="' + (stale ? 'mc-stale' : '') + (asleep ? ' mc-sleep' : '') + '">'
+      + (p.hidden ? '위치 숨김 중' : (isMe ? (p.lat ? '위치 공유 중' : '위치 대기') : (p.lat ? freshnessText(p, false) : '위치 없음')))
       + '</span>'
       + (batt ? '<span>' + esc(batt) + '</span>' : '')
       + '</span></span></button>';
@@ -2429,6 +2458,7 @@
       avatarUrlOf(m) ? 'p' : '',
       auto ? auto.label : '',
       isStale(m) ? 's' : '',
+      freshnessChip(m, state.me && m.user_id === state.me.user_id),
       state.selected === m.user_id ? 'sel' : '',
       state.me && m.user_id === state.me.user_id ? 'me' : '',
       since ? stayChip(since) : '',
@@ -2452,10 +2482,13 @@
     const label = m.status_text || (auto ? auto.label : '');
     const since = staySinceOf(m);
     const batt = batteryText(m);
+    const fresh = freshnessChip(m, isMe);
+    const asleep = !isMe && isAsleep(m);
 
-    const meta = (since || batt)
+    const meta = (fresh || since || batt)
       ? '<span class="pin-meta">'
-        + (since ? '<span class="pin-chip pin-chip--stay">⏱ ' + esc(stayChip(since)) + '</span>' : '')
+        + (fresh ? '<span class="pin-chip ' + (asleep ? 'pin-chip--sleep' : 'pin-chip--fresh') + '">' + esc(fresh) + '</span>' : '')
+        + (since && !fresh ? '<span class="pin-chip pin-chip--stay">⏱ ' + esc(stayChip(since)) + '</span>' : '')
         + (batt ? '<span class="pin-chip">' + esc(batt) + '</span>' : '')
         + '</span>'
       : '';
@@ -3793,14 +3826,17 @@
   }
 
   function groupMemberChip(p) {
-    const off = isStale(p);
     const hidden = !!p.hidden;
+    const off = !hidden && isStale(p);
+    const asleep = !hidden && isAsleep(p);
     const since = p.stay_since || (p.lat != null ? staySinceOf(p) : null);
-    const auto = hidden ? null : autoStatusOf(p);
+    const auto = (hidden || off) ? null : autoStatusOf(p);
     const stay = hidden
       ? '<em class="is-hidden">위치 숨김 중</em>'
-      : (auto ? '<em>' + esc(auto.ico + ' ' + auto.text.split(' · ')[0]) + '</em>'
-        : (since ? '<em>⏱ ' + esc(stayChip(since)) + '</em>' : ''));
+      : (asleep ? '<em class="is-sleep">😴 취침 중</em>'
+        : (off ? '<em class="is-fresh">🕓 ' + esc(timeAgo(p.updated_at)) + '</em>'
+          : (auto ? '<em>' + esc(auto.ico + ' ' + auto.text.split(' · ')[0]) + '</em>'
+            : (since ? '<em>⏱ ' + esc(stayChip(since)) + '</em>' : ''))));
     return '<button type="button" class="gc-mem' + (off ? ' is-off' : '') + (hidden ? ' is-hidden' : '') + '" data-gmem="' + esc(p.user_id) + '">'
       + '<i class="' + (hasPhoto(p) ? 'has-photo' : '') + onlineCls(p) + '" style="' + avatarStyleOf(p) + '">' + esc(p.emoji || initialOf(p.nickname))
       + (isOnline(p) ? '<span class="on-dot"></span>' : '') + '</i>' + esc(p.nickname)
@@ -4466,6 +4502,51 @@
     state.watchId = null;
   }
 
+  /* ── v26b: 정지 중 하트비트 ──────────────────────────────────────────────
+     앱이 화면에 떠 있고 자동 갱신이 켜져 있는데도 GPS 콜백이 오지 않으면(실내·정지)
+     friend_publish 가 호출되지 않아 서버의 updated_at 이 멈추고, 10분(STALE_MS)이 지나면
+     친구 화면에 '오프라인'으로 보입니다. 이때 마지막으로 받은 좌표를 그대로 한 번 더
+     보내 신선도만 이어 줍니다.
+     · 위치 숨김 중(hidden)·좌표 없음·백그라운드 탭에서는 보내지 않습니다.
+     · 동선·타임라인에는 점을 남기지 않습니다(friend_log_point 를 부르지 않음).
+     · 실패해도 조용히 넘어갑니다(토스트는 publishMe 의 기존 1회 가드만).
+     수동 확인: __urikkiriHeartbeat() */
+  function heartbeatPublish(reason) {
+    if (!READY || !state.me || !state.joined || !state.auto) return false;
+    if (state.me.lat == null || state.me.hidden === true) return false;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+    if (Date.now() - state.lastPublish <= HEARTBEAT_MS) return false;
+    if (state.hbBusy) return false;
+    state.hbBusy = true;
+    state.hbCount = (state.hbCount || 0) + 1;
+    state.hbLastAt = Date.now();
+    state.hbLastReason = reason || '';
+    state.hbLastCoord = { lat: state.me.lat, lng: state.me.lng };
+    try {
+      Promise.resolve(publishMe(false))
+        .catch(() => {})
+        .then(() => { state.hbBusy = false; });
+    } catch (e) {
+      state.hbBusy = false;
+    }
+    return true;
+  }
+
+  window.__urikkiriHeartbeat = () => ({
+    version: APP_VERSION,
+    count: state.hbCount || 0,
+    lastAt: state.hbLastAt || 0,
+    lastAgo: state.hbLastAt ? Date.now() - state.hbLastAt : null,
+    lastReason: state.hbLastReason || '',
+    lastPublishAgo: Date.now() - (state.lastPublish || 0),
+    gapMs: HEARTBEAT_MS,
+    busy: !!state.hbBusy,
+    visible: typeof document === 'undefined' ? null : document.visibilityState,
+    auto: !!state.auto,
+    hidden: !!(state.me && state.me.hidden),
+    lat: state.me ? state.me.lat : null,
+  });
+
   /* ───────────────────────── 17. 발행 ───────────────────────── */
   async function publishMe(showFeedback) {
     if (!state.me || !state.joined || !READY) return;
@@ -5091,9 +5172,9 @@
       if (state.watchId == null) {
         askLocation({ silent: true });
         startWatch();
-      } else if (Date.now() - state.lastPublish > Math.max(REFRESH_MS, PUBLISH_IDLE_MS) * 1.5) {
-        publishMe(false);
       }
+      /* v26b: 새 GPS 콜백이 없어도(정지·실내) 마지막 좌표로 신선도를 유지한다 */
+      heartbeatPublish('tick');
     }
     /* 친구 위치는 scheduleFeed() 가 더 자주 받아옵니다 — 중복 호출만 막습니다 */
     if (Date.now() - state.lastFeedAt > 6000) refreshFeed();
@@ -5639,6 +5720,8 @@
       refreshFeed();
       pollPokes();
       if (state.auto) askLocation({ silent: true });
+      /* v26b: 백그라운드에 있다 돌아왔을 때는 위치 조회가 실패해도 신선도를 먼저 되살린다 */
+      if (state.auto) heartbeatPublish('visible');
     });
 
     window.addEventListener('online', () => { if (state.joined) { refreshFeed(); rt.connect(); } });
