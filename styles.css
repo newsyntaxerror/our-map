@@ -948,6 +948,22 @@ svg { display: block; }
   pointer-events: none;
 }
 
+/* v26d — 시트 스와이프: 손잡이·헤더를 끌어내리면 접히고, 한 번 더 내리면 숨는다 */
+.sheet-grip { touch-action: none; }    /* 손잡이에서는 브라우저 스크롤을 막는다 */
+.sheet-head { touch-action: pan-x; }   /* 헤더는 가로만 브라우저로, 세로는 시트 제스처 */
+.members { touch-action: pan-x; }      /* 카드 가로 넘김은 그대로, 세로는 시트 제스처 */
+.sheet.is-dragging {
+  transition: none;
+  transform: translate3d(0, var(--sheet-dy, 0px), 0);
+  cursor: grabbing;
+  -webkit-user-select: none;
+  user-select: none;
+}
+@media (min-width: 720px) {
+  /* 넓은 화면에서는 가운데 정렬(translateX)을 유지한 채 같이 내려간다 */
+  .sheet.is-dragging { transform: translateX(-50%) translate3d(0, var(--sheet-dy, 0px), 0); }
+}
+
 /* 지도 위: 내 위치 바로가기 */
 .fab {
   position: absolute;

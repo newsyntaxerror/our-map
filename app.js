@@ -23,7 +23,7 @@
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '12분 전 위치'
   const SLEEP_MS = 30 * 60 * 1000;                          // 30분 넘게 갱신 없으면 '😴 취침 중'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v26c';
+  const APP_VERSION = 'v26d';
 
   /* ── 안드로이드 앱(APK) 버전 ──
      앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
@@ -1331,9 +1331,11 @@
   }
 
   /* ───────────────────────── 5. 토스트 · 공통 UI ───────────────────────── */
-  function toast(message, ms = 2600) {
+  function toast(message, ms = 2600, opts) {
     if (!el.toast) return;
     el.toast.textContent = message;
+    /* opts.bottom — 시트가 숨겨진 뒤처럼 토스트를 조금 더 위로 띄우고 싶을 때 */
+    el.toast.style.bottom = (opts && opts.bottom) || '';
     el.toast.classList.add('is-visible');
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(() => el.toast.classList.remove('is-visible'), ms);
@@ -1355,7 +1357,120 @@
     if (el.sheet) el.sheet.classList.toggle('is-hidden', state.sheetHidden);
     if (el.sheetOpen) el.sheetOpen.hidden = !state.sheetHidden;
     updateSheetHeight();
+    if (state.sheetHidden) sheetHintOnce();
     if (state.map) setTimeout(() => state.map.invalidateSize(), 260);
+  }
+
+  /* v26d: 메뉴가 처음 사라졌을 때만, 다시 여는 버튼을 한 번 알려 줍니다. */
+  const SHEET_HINT_KEY = 'urikkiri.sheetHint.v1';
+  function sheetHintOnce() {
+    if (LS.get(SHEET_HINT_KEY, false)) return;
+    LS.set(SHEET_HINT_KEY, true);
+    /* 숨긴 시트 자리에 뜨는 '메뉴' 알약을 가리지 않게 조금 위에 띄웁니다. */
+    toast('메뉴를 다시 열려면 아래 ‘메뉴 열기’ 버튼을 눌러요', 2400,
+      { bottom: 'calc(var(--safe-bottom) + 64px)' });
+  }
+
+  /* v26d: 시트를 손가락으로 끌어 내리면 접기, 한 번 더 내리면 완전히 숨기기.
+     · 손잡이(sheet-grip)와 헤더(sheet-head)는 언제나 드래그 대상
+     · 내부 세로 스크롤 목록은 '맨 위에서 아래로 당길 때'만 시트 제스처로 받는다
+     · 놓는 순간에만 판정하고, 드래그 중에는 시트가 손가락을 살짝 따라온다 */
+  function initSheetSwipe() {
+    const sheet = el.sheet;
+    if (!sheet || sheet.dataset.swipe === '1') return;
+    sheet.dataset.swipe = '1';
+
+    const DRAG = 'is-dragging';
+    const SLOP = 10;   // 탭과 구분: 이만큼은 움직여야 제스처
+    let drag = null;
+
+    /* 위로 스크롤되는 목록을 찾는다(맨 위 판정에 사용) */
+    function vScrollerOf(node) {
+      let cur = node && node.nodeType === 1 ? node : null;
+      while (cur && cur !== sheet) {
+        const oy = getComputedStyle(cur).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+
+    /* 드래그로 끝난 제스처가 버튼 탭(접기 버튼·친구 카드·탭)으로 새지 않게 */
+    function blockNextClick() {
+      const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+      window.addEventListener('click', stop, true);
+      setTimeout(() => window.removeEventListener('click', stop, true), 320);
+    }
+
+    function reset() {
+      sheet.classList.remove(DRAG);
+      sheet.style.removeProperty('--sheet-dy');
+    }
+
+    sheet.addEventListener('pointerdown', (e) => {
+      if (state.sheetHidden) return;
+      if (el.app && el.app.classList.contains('is-route')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (!t) return;
+      if (drag) { reset(); drag = null; }   // 두 번째 손가락 등 — 진행 중이던 끌기를 놓는다
+      if (t.closest('input, textarea, select, .chat-form')) return;
+      const head = t.closest('.sheet-grip, .sheet-head');
+      drag = {
+        id: e.pointerId,
+        x0: e.clientX, y0: e.clientY,
+        head: !!head,
+        scroller: head ? null : vScrollerOf(t),
+        engaged: false,
+        dy: 0,
+        collapsed: sheet.classList.contains('is-collapsed'),
+        h0: sheet.getBoundingClientRect().height || 0,
+      };
+    });
+
+    sheet.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dy = e.clientY - drag.y0;
+      const dx = e.clientX - drag.x0;
+
+      if (!drag.engaged) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { drag = null; return; }  // 가로 → 탭 넘김
+        if (drag.scroller && (drag.scroller.scrollTop > 0.5 || dy < 0)) { drag = null; return; } // 목록 스크롤 우선
+        if (!drag.collapsed && dy < -SLOP) { drag = null; return; }  // 펼친 채로 더 올릴 곳은 없음
+        if (Math.abs(dy) < SLOP) return;
+        drag.engaged = true;
+        sheet.classList.add(DRAG);
+        try { sheet.setPointerCapture(e.pointerId); } catch (err) { /* 캡처 실패해도 동작 */ }
+      }
+
+      let off = dy;
+      if (off < 0) off = off * (drag.collapsed ? 1 : 0.28);   // 위로는 저항
+      off = Math.max(off, -56);
+      off = Math.min(off, drag.h0 + 40);
+      drag.dy = dy;
+      sheet.style.setProperty('--sheet-dy', (Math.round(off * 10) / 10) + 'px');
+    }, { passive: true });
+
+    function finish(e, cancelled) {
+      if (!drag || (e && e.pointerId !== drag.id)) return;
+      const d = drag;
+      drag = null;
+      reset();
+      if (d.engaged && Math.abs(d.dy) > SLOP) blockNextClick();
+      if (!d.engaged || cancelled) return;
+
+      const th = Math.min(64, Math.max(40, Math.round(d.h0 * 0.15)));
+      if (d.dy >= th) {
+        /* 아래로 충분히 내리면: 펼침 → 접힘 → (한 번 더) 숨김 */
+        if (d.collapsed) setSheetHidden(true);
+        else { sheet.classList.add('is-collapsed'); setTimeout(updateSheetHeight, 240); }
+      } else if (d.collapsed && d.dy <= -th) {
+        sheet.classList.remove('is-collapsed');
+        setTimeout(updateSheetHeight, 240);
+      }
+    }
+    sheet.addEventListener('pointerup', (e) => finish(e, false));
+    sheet.addEventListener('pointercancel', (e) => finish(e, true));
   }
 
   /* 지도 위 '내 위치' 바로가기: 내 위치로 부드럽게 이동 + 위치 갱신 */
@@ -2434,8 +2549,11 @@
 
     map.on('click', () => {
       if (!el.memberModal.hidden) { closeModal(); return; }
+      if (el.app.classList.contains('is-route')) return;   // 동선 화면에서는 시트 상태를 건드리지 않는다
       state.selected = null;
       renderPins();
+      /* v26d: 지도를 누르면 하단 메뉴를 접어 지도를 넓게 본다(이미 숨겨져 있으면 그대로). */
+      if (!state.sheetHidden) setSheetHidden(true);
     });
 
     state.routeGroup = L.layerGroup().addTo(map);
@@ -5477,13 +5595,18 @@
       if (e.key === 'Escape' && el.mapStyleMenu && !el.mapStyleMenu.hidden) setMapStyleMenu(false);
     });
     el.btnSheetHide.addEventListener('click', () => setSheetHidden(true));
-    el.sheetOpen.addEventListener('click', () => setSheetHidden(false));
+    el.sheetOpen.addEventListener('click', () => {
+      /* '메뉴 열기'는 언제나 펼친 메뉴를 보여 준다(접힌 채 숨겼어도). */
+      el.sheet.classList.remove('is-collapsed');
+      setSheetHidden(false);
+    });
 
     el.btnCollapse.addEventListener('click', () => {
       if (state.sheetHidden) { setSheetHidden(false); return; }
       el.sheet.classList.toggle('is-collapsed');
       setTimeout(updateSheetHeight, 240);
     });
+    initSheetSwipe();
 
     el.tabs.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-tab]');
