@@ -23,7 +23,7 @@
   const STALE_MS = 10 * 60 * 1000;                          // 10분 넘게 갱신 없으면 '12분 전 위치'
   const SLEEP_MS = 30 * 60 * 1000;                          // 30분 넘게 갱신 없으면 '😴 취침 중'
   const PALETTE = ['#0fb9a3', '#f59e0b', '#6366f1', '#ec4899', '#8b5cf6', '#0ea5e9', '#ef4444', '#14b8a6'];
-  const APP_VERSION = 'v26d';
+  const APP_VERSION = 'v26e';
 
   /* ── 안드로이드 앱(APK) 버전 ──
      앱 안(WebView)에서만 window.AndroidBridge.appVersion() 이 있습니다.
@@ -1471,6 +1471,203 @@
     }
     sheet.addEventListener('pointerup', (e) => finish(e, false));
     sheet.addEventListener('pointercancel', (e) => finish(e, true));
+  }
+
+  /* v26e: 상세정보(사람 카드)·바텀시트 모달도 손가락으로 아래로 끌어 닫기.
+     · 손잡이(modal-grip)와 상단 인물/제목 영역은 언제나 드래그 대상
+     · 내부 세로 스크롤 영역은 '맨 위에서 아래로 당길 때'만 닫기 제스처(스크롤과 분리)
+     · 닫힘 임계값(거리·속도)을 넘으면 닫고, 못 넘으면 제자리로 부드럽게 복귀
+     · 드래그로 끝난 제스처가 버튼 탭으로 새지 않게 클릭을 한 번 막는다 */
+  const MODAL_HEAD_SEL = '.modal-grip, .modal-person, .add-title';
+
+  function initModalSwipe() {
+    const pairs = [
+      [el.memberModal, el.mCard, closeModal],
+      [el.groupModal, el.groupModal && el.groupModal.querySelector('.modal-card'), closeGroupModal],
+      [el.addModal, el.addModal && el.addModal.querySelector('.modal-card'), closeAddModal],
+      [el.idModal, el.idModal && el.idModal.querySelector('.modal-card'), closeIdModal],
+    ];
+    pairs.forEach((p) => attachModalSwipe(p[0], p[1], p[2]));
+  }
+
+  function attachModalSwipe(modal, card, onClose) {
+    if (!modal || !card || !onClose) return;
+    if (card.dataset.swipe === '1') return;
+    card.dataset.swipe = '1';
+
+    const DRAG = 'is-dragging';
+    const SETTLE = 'is-settling';
+    const SLOP = 8;        // 탭과 구분: 이만큼은 움직여야 제스처
+    let drag = null;
+    let settleTimer = 0;
+
+    /* 카드 안에서 위로 스크롤되는 영역들(카드 자신 포함) — 모두 맨 위일 때만 닫기 제스처 */
+    function scrollBoxes(node) {
+      const list = [];
+      let cur = node && node.nodeType === 1 ? node : null;
+      while (cur) {
+        const oy = getComputedStyle(cur).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) list.push(cur);
+        if (cur === card) break;
+        cur = cur.parentElement;
+      }
+      return list;
+    }
+    function scrolledDown(list) {
+      return !!list && list.some((s) => s.scrollTop > 0.5);
+    }
+
+    /* 드래그로 끝난 제스처가 버튼 탭(닫기·채팅·콕)으로 새지 않게 */
+    function blockNextClick() {
+      const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+      window.addEventListener('click', stop, true);
+      setTimeout(() => window.removeEventListener('click', stop, true), 340);
+    }
+
+    function paint(px, h) {
+      card.style.setProperty('--md-dy', (Math.round(px * 10) / 10) + 'px');
+      const p = Math.max(0, Math.min(1, px / Math.max(h * 0.55, 1)));
+      modal.style.setProperty('--md-p', String(Math.round(p * 100) / 100));
+    }
+    function reset() {
+      card.classList.remove(DRAG);
+      modal.classList.remove(DRAG);
+      card.style.removeProperty('--md-dy');
+      modal.style.removeProperty('--md-p');
+    }
+
+    function begin(x, y, node, head, pid) {
+      if (drag) { drag = null; reset(); }        // 두 번째 손가락 등 — 진행 중이던 끌기는 놓는다
+      clearTimeout(settleTimer);
+      card.classList.remove(SETTLE);
+      modal.classList.remove(SETTLE);
+      drag = {
+        x0: x, y0: y, y: y, t: performance.now(), v: 0,
+        samples: [{ t: performance.now(), y: y }],
+        head: !!head,
+        boxes: head ? [] : scrollBoxes(node),
+        engaged: false, dy: 0, pid: pid == null ? null : pid,
+      };
+    }
+
+    /* true를 돌려주면 이번 이동은 모달이 가져간 것(브라우저 스크롤을 막아도 된다) */
+    function move(x, y) {
+      if (!drag) return false;
+      const dy = y - drag.y0;
+      const dx = x - drag.x0;
+
+      if (!drag.engaged) {
+        if (dy < -SLOP) { drag = null; return false; }                        // 위로 → 스크롤
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { drag = null; return false; } // 가로 → 넘김
+        if (!drag.head && scrolledDown(drag.boxes)) {                          // 목록이 내려가 있으면 스크롤 우선
+          if (Math.abs(dy) > 4) drag = null;
+          return false;
+        }
+        if (dy < SLOP) return drag.head || !scrolledDown(drag.boxes);          // 아직 판정 전(스크롤 막아 둠)
+        drag.engaged = true;
+        card.classList.add(DRAG);
+        modal.classList.add(DRAG);
+        if (drag.pid != null) {
+          try { card.setPointerCapture(drag.pid); } catch (err) { /* 캡처 실패해도 동작 */ }
+          drag.pid = null;
+        }
+      }
+
+      const now = performance.now();
+      /* 속도: 최근 140ms 구간의 평균(px/ms) — 튕기기 판정에만 쓴다 */
+      const s = drag.samples;
+      s.push({ t: now, y: y });
+      while (s.length > 2 && now - s[0].t > 140) s.shift();
+      const span = now - s[0].t;
+      drag.v = span > 0 ? (y - s[0].y) / span : 0;
+      drag.y = y;
+      drag.t = now;
+      drag.dy = dy;
+      const h = card.offsetHeight || 320;
+      let off = dy;
+      if (off < 0) off = off * 0.22;      // 위로는 저항
+      off = Math.max(off, -40);
+      off = Math.min(off, h + 60);
+      paint(off, h);
+      return true;
+    }
+
+    function finish(cancelled) {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      if (!d.engaged) { reset(); return; }
+      blockNextClick();
+
+      const h = card.offsetHeight || 320;
+      const th = Math.min(120, Math.max(56, Math.round(h * 0.22)));   // 닫힘 임계 거리
+      const flick = d.dy > 40 && d.v > 0.7;                          // 빠르게 튕기기
+      const close = !cancelled && (d.dy >= th || flick);
+      card.classList.remove(DRAG);
+      card.classList.add(SETTLE);
+      modal.classList.remove(DRAG);
+      modal.classList.add(SETTLE);      // 배경 흐림도 같이 따라간다
+
+      if (close) {
+        card.style.setProperty('--md-dy', (h + 60) + 'px');
+        settleTimer = setTimeout(() => {
+          try { onClose(); } catch (err) { /* 이미 닫혀도 무해 */ }
+          card.classList.remove(SETTLE);
+          modal.classList.remove(SETTLE);
+          card.style.removeProperty('--md-dy');
+          modal.style.removeProperty('--md-p');
+        }, 200);
+      } else {
+        card.style.setProperty('--md-dy', '0px');
+        modal.style.setProperty('--md-p', '0');   // 제자리로 돌아가며 배경도 원래대로
+        settleTimer = setTimeout(() => {
+          card.classList.remove(SETTLE);
+          modal.classList.remove(SETTLE);
+          card.style.removeProperty('--md-dy');
+          modal.style.removeProperty('--md-p');
+        }, 220);
+      }
+    }
+
+    /* ── 손가락(touch) ── preventDefault로 카드 스크롤과 겹치지 않게 한다 */
+    card.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) { drag = null; reset(); return; }
+      const t = e.target instanceof Element ? e.target : null;
+      if (!t || t.closest('input, textarea, select')) return;
+      const p = e.touches[0];
+      begin(p.clientX, p.clientY, t, !!t.closest(MODAL_HEAD_SEL));
+    }, { passive: true });
+
+    card.addEventListener('touchmove', (e) => {
+      if (!drag || e.touches.length !== 1) return;
+      const p = e.touches[0];
+      const dy = p.clientY - drag.y0;
+      const dx = p.clientX - drag.x0;
+      /* 아래로 내리려는 손길이면 브라우저 스크롤을 막는다.
+         단, 본문(버튼이 많은 곳)에서는 SLOP(8px)을 넘었을 때만 막아, 살짝 흔들린 탭의 클릭이 죽지 않게 한다. */
+      const wantDrag = dy >= 0 && Math.abs(dy) >= Math.abs(dx) &&
+        (drag.head ? true : (!scrolledDown(drag.boxes) && dy >= SLOP));
+      if (wantDrag && e.cancelable) e.preventDefault();
+      move(p.clientX, p.clientY);
+    }, { passive: false });
+
+    /* ── 마우스·펜(pointer) ── 터치는 위 touch 경로가 맡는다 */
+    card.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (!t || t.closest('input, textarea, select')) return;
+      begin(e.clientX, e.clientY, t, !!t.closest(MODAL_HEAD_SEL), e.pointerId);
+    });
+    card.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' || !drag) return;
+      if (move(e.clientX, e.clientY) && e.cancelable) e.preventDefault();
+    });
+
+    window.addEventListener('touchend', (e) => { if (drag && !e.touches.length) finish(false); }, { passive: true });
+    window.addEventListener('touchcancel', () => finish(true), { passive: true });
+    window.addEventListener('pointerup', (e) => { if (e.pointerType !== 'touch') finish(false); });
+    window.addEventListener('pointercancel', (e) => { if (e.pointerType !== 'touch') finish(true); });
   }
 
   /* 지도 위 '내 위치' 바로가기: 내 위치로 부드럽게 이동 + 위치 갱신 */
@@ -5607,6 +5804,7 @@
       setTimeout(updateSheetHeight, 240);
     });
     initSheetSwipe();
+    initModalSwipe();
 
     el.tabs.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-tab]');
